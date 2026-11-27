@@ -346,7 +346,21 @@ def download_to_mp3(url: str, dst_dir: Path, cfg: Config) -> Path:
     return files[0]
 
 
+def _vid_de_url(url: str) -> str | None:
+    """Extrae el id de 11 caracteres de una URL de YouTube."""
+    m = re.search(r"(?:[?&]v=|youtu\.be/|/shorts/|/embed/|/live/)"
+                  r"([A-Za-z0-9_-]{11})", url or "")
+    return m.group(1) if m else None
+
+
 def extract_thumbnail(url: str, cfg: Config) -> str | None:
+    """URL de la miniatura, sin invocar yt-dlp (10-20× más rápido).
+
+    i.ytimg.com sirve siempre la miniatura de cualquier vídeo; maxresdefault
+    es la de más calidad y, si no existe, enrich() reintenta con hqdefault."""
+    vid = _vid_de_url(url)
+    if vid:
+        return f"https://i.ytimg.com/vi/{vid}/maxresdefault.jpg"
     try:
         return ytdlp_json(url, cfg).get("thumbnail")
     except Exception:
@@ -626,10 +640,13 @@ def enrich(fpmeta: dict, thumb_url: str | None) -> dict:
         cover = cover_art(elegido["rel_id"]) if elegido["rel_id"] else None
     if not cover and thumb_url:
         info("Sin carátula en MusicBrainz; uso la miniatura de YouTube")
-        try:
-            cover = _http_get(thumb_url, ua="ytd/1.0", timeout=20)
-        except Exception:
-            cover = None
+        for u in (thumb_url,
+                  thumb_url.replace("maxresdefault", "hqdefault")):
+            try:
+                cover = _http_get(u, ua="ytd/1.0", timeout=20)
+                break
+            except Exception:
+                cover = None
     return {
         "artist": artist,
         "title": title,
@@ -1260,9 +1277,14 @@ def cmd_fix(cfg: Config, fargs) -> None:
     # sin fichero: re-identificar pistas de la biblioteca
     cfg.music_dir.mkdir(parents=True, exist_ok=True)
     if fargs.todo:
-        # fuerza recálculo de huellas/candidatos con el selector actual
-        CACHE_FILE.unlink(missing_ok=True)
-        cache = {}
+        # Fuerza el recálculo de la identificación, pero conserva las cachés
+        # caras: huellas completas (dedupe) y medidas de volumen (normalizar).
+        cache = _read_json(CACHE_FILE, {})
+        borradas = [k for k in cache if k not in ("fp", "vol")]
+        for k in borradas:
+            cache.pop(k, None)
+        info(f"Recalculando identificación ({len(borradas)} entradas); "
+             "se conservan huellas y volumen")
         candidatos = sorted(cfg.music_dir.rglob("*.mp3"))
         info(f"Re-identificando TODA la biblioteca ({len(candidatos)} pistas)...")
     else:
@@ -2541,7 +2563,7 @@ def main() -> None:
                            fuerza=a.fuerza)
         elif sub == "revision":
             rap = argparse.ArgumentParser(prog="ytd revision")
-            rap.add_argument("--yes", "-y", action="store_true",
+            rap.add_argument("--yes", "-y", "--si", action="store_true",
                              help="re-identificar sin preguntar (usa la huella)")
             cmd_revision(cfg, yes=bool(rap.parse_args(rest).yes))
         elif sub == "add":
@@ -2553,7 +2575,7 @@ def main() -> None:
         elif sub == "edit":
             eap = argparse.ArgumentParser(prog="ytd edit")
             eap.add_argument("archivo", help="MP3 a editar")
-            eap.add_argument("--yes", "-y", action="store_true",
+            eap.add_argument("--yes", "-y", "--si", action="store_true",
                              help="aplicar directamente la mejor sugerencia")
             cmd_edit(cfg, eap.parse_args(rest).archivo,
                      yes=bool(eap.parse_args(rest).yes))
@@ -2563,7 +2585,7 @@ def main() -> None:
                              help="compara nº de pista/título contra MusicBrainz")
             vap.add_argument("--fix", action="store_true",
                              help="re-identifica los ficheros con incidencias")
-            vap.add_argument("--yes", "-y", action="store_true",
+            vap.add_argument("--yes", "-y", "--si", action="store_true",
                              help="aceptar la huella sin pedir confirmación")
             cmd_verify(cfg, vap.parse_args(rest))
         elif sub == "retry":
@@ -2593,7 +2615,7 @@ def main() -> None:
             fap.add_argument("--pista", "--track", dest="pista", type=int)
             fap.add_argument("--anio", "--año", "--year", dest="anio")
             fap.add_argument("--cover", help="imagen de la carátula (jpg/png)")
-            fap.add_argument("--yes", "-y", action="store_true",
+            fap.add_argument("--yes", "-y", "--si", action="store_true",
                              help="aceptar la huella sin pedir confirmación")
             cmd_fix(cfg, fap.parse_args(rest))
         elif sub == "help":

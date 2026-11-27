@@ -164,6 +164,9 @@ ytd fix
 # Re-identifica TODA la biblioteca (p. ej. tras mejorar el selector)
 ytd fix --todo
 
+# ...sin preguntas (modo desatendido)
+ytd fix --todo --yes
+
 # Re-identifica un fichero concreto
 ytd fix "~/Música/YTD/Death/Human/14 - Together as One (drum & bass).mp3"
 
@@ -174,6 +177,18 @@ ytd fix archivo.mp3 --artista "Death" --album "Spiritual Healing" \
 
 Todos los parámetros `--artista/--album/--titulo/--pista/--anio/--cover` son
 opcionales: lo que no indiques mantiene el valor existente.
+
+Notas sobre `--todo`:
+
+- Fuerza el recálculo de la identificación (borra solo esa parte de la
+  caché), pero **conserva las huellas de `dedupe` y las medidas de volumen**
+  de `normalizar` — antes se llevaba por delante ambas cachés.
+- Las miniaturas de YouTube se obtienen directamente de `i.ytimg.com` sin
+  invocar a yt-dlp: la re-identificación completa pasa de horas a minutos.
+- **Ojo:** re-identifica todo, incluidas las correcciones hechas a mano con
+  `ytd fix --artista/...` o `ytd edit`. Si tienes correcciones manuales que
+  quieres conservar, usa `ytd verify` para ver incidencias y `ytd fix` sin
+  `--todo`, o revisa el resultado con `ytd revision`/`ytd stats`.
 
 ## 5. Verificar la biblioteca (`ytd verify`)
 
@@ -218,7 +233,7 @@ distinto al de YouTube, el programa te pregunta:
 **audio real** (huella acústica completa de cada fichero, comparada bit a
 bit con penalización de duración). Solo se comparan pistas con la misma
 duración (±2 s): dos tomas live u otras versiones nunca salen marcadas
-por error.?
+por error.
 
 ```bash
 ytd dedupe                    # busca y lista los grupos de copias (sin tocar nada)
@@ -231,6 +246,9 @@ ytd dedupe --umbral 0.95      # similitud mínima (por defecto 0,98: copias exac
 - El **canónico** de cada grupo es el fichero sin sufijo «(2)»/«(3)…» y de
   menor ruta; los demás se borran junto con su registro en `library.json`.
 - Las huellas completas quedan cacheadas: la 2ª pasada es instantánea.
+- La primera pasada muestra el avance cada 40 ficheros y **guarda la caché
+  cada 40 huellas**: se puede cortar con `Ctrl+C` y relanzar sin perder lo
+  ya calculado (aprox. 1 h para 1900 pistas la primera vez).
 
 ## 6. Otros comandos
 
@@ -390,6 +408,9 @@ ytd edit archivo.mp3 --yes  # aplica directamente la mejor sugerencia
 
 ## Registro de versión rápida
 
+- **v2.2.1** — `ytd fix --todo` ya no borra la caché entera: conserva las
+  huellas de `dedupe` y las medidas de volumen; las miniaturas se piden
+  directamente a `i.ytimg.com` (sin yt-dlp), mucho más rápido.
 - **v2.2** — `ytd retry --buscar`: busca en YouTube un sustituto para las
   pistas caídas (vídeo borrado, privado o exclusivo de Music Premium),
   puntúa los resultados, permite elegir o usar `--si`, y re-encola el

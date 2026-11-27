@@ -412,3 +412,15 @@ bajando, y al final pase fix con atención humana».
   (URLs music.youtube.com). El rescate encuentra las versiones normales.
 - Probado en sandbox (selección interactiva, `--si`, baja confianza, ya en
   biblioteca, retry clásico intacto) y con búsquedas reales de YouTube.
+
+## v2.2.1 — fix --todo sin destruir cachés + miniaturas rápidas
+- Incidente: `ytd fix --todo` hacía `CACHE_FILE.unlink()` y borraba TODA la
+  caché (huellas completas de dedupe y medidas de volumen incluidas). Ahora
+  solo elimina las claves de identificación y conserva `fp` y `vol`.
+- `extract_thumbnail` construye la URL de `i.ytimg.com` a partir del id del
+  vídeo (sin `yt-dlp -J`); enrich reintenta con `hqdefault` si no hay
+  `maxresdefault`. La re-identificación completa pasa de horas a minutos.
+- `--si` aceptado como alias de `--yes` en `fix`, `edit`, `verify` y
+  `revision` (antes solo en clean/dedupe/retry/normalizar).
+- Probado en sandbox: `fix --todo` conserva fp/vol y borra lo viejo;
+  extracción de id para watch/youtu.be/shorts/music.youtube.
