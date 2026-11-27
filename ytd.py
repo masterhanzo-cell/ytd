@@ -1923,6 +1923,8 @@ def cmd_queue() -> None:
             info_extra = c(DIM, f"  ({it['error']})")
         if it.get("playlist"):
             info_extra += c(DIM, f"  «{it['playlist']}»")
+        if it.get("rescatado"):
+            info_extra += c(DIM, "  ↻ rescatada")
         print(
             f"  {i:3d} {c(colors[s], icons[s])} "
             f"{c(DIM, label[s]):17} {it.get('title') or it['url']}{info_extra}"
