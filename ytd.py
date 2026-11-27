@@ -1096,7 +1096,8 @@ def process_queue(cfg: Config, yes: bool = False) -> None:
             item["status"] = "failed"
             item["error"] = str(e)
             save_queue(q)
-            print(c(RED, f"  ✖ Falló: {e}  (puedes reintentar con 'ytd retry {q['items'].index(item) + 1}')"))
+            print(c(RED, f"  ✖ Falló: {e}  (reintenta con 'ytd retry {q['items'].index(item) + 1}'"
+                         f" o busca sustituto con 'ytd retry {q['items'].index(item) + 1} --buscar')"))
             continue
         if vid:
             lib[vid] = {"path": str(dest), "title": meta2["title"]}
@@ -1933,28 +1934,200 @@ def cmd_queue() -> None:
     )
 
 
-def cmd_retry(arg: str) -> None:
-    items = load_queue()["items"]
+# ------------------------------------------------------------- rescate ------
+def _nombre_artista_playlist(pl: str) -> str:
+    """Nombre de artista a partir del título de la playlist («Death -
+    Discography» → «Death»)."""
+    pl = re.sub(
+        r"\b(discography|discograf[ií]a|full[\s-]+album|album|playlist|"
+        r"complete|completo|best[\s-]+of|greatest[\s-]+hits)\b",
+        " ", pl or "", flags=re.IGNORECASE)
+    return re.sub(r"\s+", " ", pl).strip(" -–—|")
+
+
+def _consulta_rescate(item: dict) -> str:
+    """Consulta de búsqueda para una pista de la cola."""
+    titulo = cleanup_title(item.get("title") or "").strip()
+    pl = _nombre_artista_playlist(item.get("playlist") or "")
+    if pl and _similarity(pl, titulo) < 0.5:
+        return f"{pl} {titulo}".strip()
+    return titulo or item.get("url") or ""
+
+
+def _puntua_rescate(item: dict, cand: dict, lib: dict) -> float:
+    """Parecido entre el título de la pista y un candidato de YouTube.
+
+    Devuelve -1 si el candidato ya está en la biblioteca (sería duplicado)."""
+    vid = cand.get("vid")
+    if vid and vid in lib:
+        return -1.0
+    tit = cleanup_title(cand.get("title") or "")
+    raw_l = (cand.get("title") or "").lower()
+    base = _similarity(cleanup_title(item.get("title") or ""), tit)
+    pl = _nombre_artista_playlist(item.get("playlist") or "")
+    if pl and (_tokens(pl) & _tokens(tit)):
+        base += 0.15
+    canal = (cand.get("channel") or "").lower()
+    if pl and pl.lower() in canal:
+        base += 0.10
+    if canal.endswith("- topic"):
+        base += 0.05
+    if re.search(r"\bofficial\b", raw_l):
+        base += 0.05
+    # Ni covers, ni clases, ni recopilaciones: buscamos la pista del álbum.
+    malas = (r"\bcover\b", r"\bplaythrough\b", r"\blesson\b", r"\btutorial\b",
+             r"\breaction\b", r"\bhow to play\b", r"\bdrum chart\b",
+             r"\bteaser\b", r"\btrailer\b", r"\bfull album\b",
+             r"\bdiscography\b", r"\bcompilation\b", r"\bgreatest hits\b",
+             r"\bplaylist\b", r"\bmegamix\b")
+    if any(re.search(pat, raw_l) for pat in malas):
+        base -= 0.30
+    if "live" in raw_l and "live" not in (item.get("title") or "").lower():
+        base -= 0.10
+    # Un «intro» de 30 s o un recopilatorio de 50 min no son la pista buscada.
+    dur = int(cand.get("duration") or 0)
+    if dur and dur < 60 and not re.search(
+            r"\b(intro|interlude|outro)\b", (item.get("title") or "").lower()):
+        base -= 0.35
+    if dur > 900 and not re.search(
+            r"\b(full album|discography|live)\b", (item.get("title") or "").lower()):
+        base -= 0.15
+    return max(min(base, 1.0), 0.0)
+
+
+def _rescatar_item(cfg: Config, item: dict, lib: dict,
+                   si: bool) -> dict | None:
+    """Busca en YouTube un sustituto para una pista muerta.
+
+    Interactivo: muestra los 5 mejores y pregunta. Con ``si`` elige el mejor
+    automáticamente (solo si la confianza llega al 35 %)."""
+    consulta = _consulta_rescate(item)
+    print(c(DIM, f"  buscando en YouTube: {consulta}"), flush=True)
+    try:
+        data = ytdlp_json(f"ytsearch6:{consulta}", cfg, flat=True)
+    except RuntimeError as e:
+        warn(f"  búsqueda falló: {e}")
+        return None
+    cands = []
+    for e in (data.get("entries") or []):
+        if not e:
+            continue
+        vid = e.get("id")
+        url = (e.get("webpage_url")
+               or (f"https://youtu.be/{vid}" if vid else e.get("url")))
+        if not url:
+            continue
+        cands.append({
+            "vid": vid,
+            "url": url,
+            "title": e.get("title") or vid or url,
+            "channel": e.get("channel") or e.get("uploader") or "",
+            "duration": e.get("duration") or 0,
+        })
+    if not cands:
+        warn("  sin resultados")
+        return None
+    puntuados = []
+    for e in cands:
+        sc = _puntua_rescate(item, e, lib)
+        if sc >= 0:
+            puntuados.append((sc, e))
+    puntuados.sort(key=lambda par: par[0], reverse=True)
+    if not puntuados:
+        warn("  todos los resultados ya están en la biblioteca")
+        return None
+    if si:
+        sc, e = puntuados[0]
+        if sc < 0.35:
+            warn(f"  mejor resultado poco fiable ({sc:.0%}): {e['title']}")
+            return None
+        ok(f"  sustituyo por: {e['title']}  ({sc:.0%})")
+        return e
+    for i, (sc, e) in enumerate(puntuados[:5], 1):
+        mm, ss = divmod(int(e.get("duration") or 0), 60)
+        canal = e["channel"]
+        print(f"  [{i}] {sc:.0%}  {e['title']}")
+        print(f"      {c(DIM, f'{mm}:{ss:02d}   {canal}'.strip())}")
+    try:
+        rta = input("  ¿Sustituir por cuál? (1-5, Enter=1, n=dejar como está): ")
+    except (EOFError, KeyboardInterrupt):
+        rta = "n"
+    rta = rta.strip().lower()
+    if rta in ("n", "no"):
+        warn("  se queda como está")
+        return None
+    if not rta:
+        rta = "1"
+    if not (rta.isdigit() and 1 <= int(rta) <= len(puntuados[:5])):
+        warn("  opción no válida; se queda como está")
+        return None
+    return puntuados[int(rta) - 1][1]
+
+
+def cmd_retry(cfg: Config, arg: str, buscar: bool = False,
+              si: bool = False) -> None:
+    q = load_queue()
+    items = q["items"]
     if arg == "failed":
-        n = 0
-        for it in items:
-            if it["status"] == "failed":
-                it["status"], it["error"] = "pending", None
-                n += 1
-        save_queue({"items": items})
-        if n:
-            ok(f"{n} pistas re-agendadas. Ejecuta 'ytd dl' para procesarlas")
-        else:
+        objetivos = [it for it in items if it["status"] == "failed"]
+        if not objetivos:
             warn("No hay pistas fallidas")
+            return
+    else:
+        if not arg.isdigit() or not (1 <= int(arg) <= len(items)):
+            fail("Uso: ytd retry <número de la cola> | ytd retry failed")
+        objetivos = [items[int(arg) - 1]]
+
+    if not buscar:
+        for it in objetivos:
+            it["status"], it["error"] = "pending", None
+        save_queue(q)
+        if arg == "failed":
+            ok(f"{len(objetivos)} pistas re-agendadas. "
+               "Ejecuta 'ytd dl' para procesarlas")
+        else:
+            it = objetivos[0]
+            ok(f"#{arg} re-agendada: {it.get('title') or it['url']}")
+            info("Ejecuta 'ytd dl' para procesar la cola")
         return
-    if not arg.isdigit() or not (1 <= int(arg) <= len(items)):
-        fail(f"Uso: ytd retry <número de la cola> | ytd retry failed")
-    idx = int(arg) - 1
-    items[idx]["status"], items[idx]["error"] = "pending", None
-    q = {"items": items}
+
+    lib = load_library()
+    rescatadas = 0
+    for it in objetivos:
+        pl = it.get("playlist")
+        print(f"\n{c(BOLD, '✖')} {it.get('title') or it['url']}"
+              + c(DIM, f"  «{pl}»" if pl else ""))
+        if it.get("error"):
+            print(c(DIM, f"  falló: {it['error']}"))
+        cand = _rescatar_item(cfg, it, lib, si)
+        if not cand:
+            continue
+        it["rescatado"] = {
+            "de": it.get("url"),
+            "de_vid": it.get("vid"),
+            "titulo": cand.get("title"),
+        }
+        it["vid"], it["url"] = cand.get("vid"), cand["url"]
+        it["status"], it["error"] = "pending", None
+        rescatadas += 1
+        ok(f"  → {cand['title']}")
     save_queue(q)
-    ok(f"#{arg} re-agendada: {items[idx].get('title') or items[idx]['url']}")
-    info("Ejecuta 'ytd dl' para procesar la cola")
+    if not rescatadas:
+        warn("No se rescató ninguna pista; la cola queda como estaba")
+        return
+    ok(f"{rescatadas} pistas rescatadas y re-agendadas")
+    if si:
+        descargar = True
+    else:
+        try:
+            rta = input("¿Descargar ahora las rescatadas? [s]/n: ")
+        except (EOFError, KeyboardInterrupt):
+            rta = "n"
+        descargar = rta.strip().lower() in ("", "s", "y")
+    if descargar:
+        process_queue(cfg, yes=si)
+    else:
+        info("Ejecuta 'ytd dl' cuando quieras")
 
 
 def cmd_clean(todo: bool = False, si: bool = False) -> None:
@@ -2289,6 +2462,7 @@ def main() -> None:
             "  ytd https://www.youtube.com/playlist?list=PLxyz...\n"
             "  ytd search 'Daft Punk - Discovery'\n"
             "  ytd add <URL> | ytd dl | ytd queue | ytd retry failed | ytd doctor\n"
+            "  ytd retry failed --buscar    # busca sustituto de vídeos caídos\n"
             "  ytd fix                       # re-identifica pistas sin álbum (sin re-descargar)\n"
             "  ytd fix file.mp3 --album 'Álbum' --pista 3 --artista 'Grupo'  # a mano\n"
             "  ytd verify --red              # audita la biblioteca contra MusicBrainz\n"
@@ -2391,9 +2565,18 @@ def main() -> None:
                              help="aceptar la huella sin pedir confirmación")
             cmd_verify(cfg, vap.parse_args(rest))
         elif sub == "retry":
-            if not rest:
-                fail('Uso: ytd retry <n> | ytd retry failed')
-            cmd_retry(rest[0])
+            rap = argparse.ArgumentParser(prog="ytd retry")
+            rap.add_argument("objetivo",
+                             help="'failed' o el número de la cola")
+            rap.add_argument("--buscar", action="store_true",
+                             help="busca en YouTube un sustituto para vídeos "
+                                  "caídos y lo re-encola")
+            rap.add_argument("--si", "-y", action="store_true",
+                             help="elige el mejor resultado sin preguntar y "
+                                  "descarga")
+            a = rap.parse_args(rest)
+            cmd_retry(cfg, a.objetivo, buscar=a.buscar,
+                      si=bool(a.si or ns.yes))
         elif sub == "search":
             cmd_search(cfg, " ".join(rest))
         elif sub == "fix":

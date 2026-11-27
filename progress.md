@@ -391,3 +391,24 @@ bajando, y al final pase fix con atención humana».
   sigue quitando solo las «done».
 - Probado en sandbox (done+pending+failed → []) y usado en real:
   cola de 1696 entradas → 0.
+
+## v2.2 — `ytd retry --buscar` (rescate de pistas caídas)
+- Petición del usuario: si un vídeo ya no existe (error 1) o es exclusivo de
+  YouTube Music Premium, que `ytd` busque la pista en YouTube y la re-encole.
+- `ytd retry failed --buscar` / `ytd retry N --buscar`:
+  - consulta = artista de la playlist (limpiando «discography», «album»…) +
+    título de la pista;
+  - 6 resultados, puntuados por parecido (Jaccard), canal del artista,
+    «- Topic», «official»; penaliza cover/playthrough/lección/reacción/
+    recopilatorio/full album, directos no pedidos, intros <60 s y vídeos
+    >15 min;
+  - descarta candidatos que ya estén en library.json (evita duplicados);
+  - interactivo: top 5 con % y duración (Enter = 1, n = dejar como está);
+  - `--si`: elige el mejor si ≥35 % y descarga sin preguntar;
+  - guarda en el ítem `rescatado = {de, de_vid, titulo}` y conserva el
+    título original para la identificación acústica.
+- Caso real detectado: 27 de Animals as Leaders + 1 de Bozzio/Levin/Stevens
+  fallaban con «This video is only available to Music Premium members»
+  (URLs music.youtube.com). El rescate encuentra las versiones normales.
+- Probado en sandbox (selección interactiva, `--si`, baja confianza, ya en
+  biblioteca, retry clásico intacto) y con búsquedas reales de YouTube.

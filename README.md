@@ -85,9 +85,38 @@ Durante las descargas verás por cada pista:
 ytd queue         # ver la cola con números (◇ pendiente / ◆ hecha / ✖ fallida)
 ytd retry 7       # reintentar el elemento 7
 ytd retry failed  # reintentar todas las fallidas
+ytd retry failed --buscar   # buscar sustituto en YouTube para las caídas
 ytd clean         # limpiar de la cola las ya hechas
+ytd clean --todo  # vaciar la cola entera (hechas + pendientes + fallidas)
 ytd dl            # procesar la cola pendiente
 ytd revision      # repasar los ficheros resueltos automáticamente (v. 3b)
+```
+
+### 3c. Rescate de pistas caídas (`--buscar`)
+
+Cuando un vídeo ya no existe, es privado o es exclusivo de YouTube Music
+Premium, la descarga falla (`yt-dlp terminó con código 1`) y la pista queda
+en **failed**. `ytd retry failed --buscar`:
+
+1. construye una búsqueda con el artista de la playlist + el título de la
+   pista (`Animals as Leaders An Infinite Regression`);
+2. busca los 6 mejores resultados y los puntúa (parecido de título, canal del
+   artista, sello, «- Topic»; penaliza covers, clases, recopilaciones,
+   intros de 30 s y directos cuando no toca);
+3. te muestra los 5 mejores con su confianza y duración para que elijas
+   (Enter = el primero, `n` = dejarla como está);
+4. re-encola el vídeo elegido conservando el título original para la
+   identificación acústica y anota el cambio en `rescatado` (URL vieja y
+   nueva, visible en `queue.json`).
+
+Al terminar pregunta si descargar ya las rescatadas. Con `--si` elige el
+mejor automáticamente (solo si supera el 35 % de confianza) y descarga sin
+preguntar:
+
+```bash
+ytd retry failed --buscar         # interactivo, pista a pista
+ytd retry failed --buscar --si    # desatendido
+ytd retry 12 --buscar             # solo la entrada 12 de la cola
 ```
 
 Reset completo (empieza de cero, borra todo el registro):
@@ -361,6 +390,10 @@ ytd edit archivo.mp3 --yes  # aplica directamente la mejor sugerencia
 
 ## Registro de versión rápida
 
+- **v2.2** — `ytd retry --buscar`: busca en YouTube un sustituto para las
+  pistas caídas (vídeo borrado, privado o exclusivo de Music Premium),
+  puntúa los resultados, permite elegir o usar `--si`, y re-encola el
+  vídeo conservando el título original.
 - **v2.1** — `ytd clean --todo`: vacía la cola entera de una vez (hechas +
   pendientes + fallidas) con confirmación o `--si`.
 - **v2.0** — `ytd dedupe`: duplicados por huella acústica completa
