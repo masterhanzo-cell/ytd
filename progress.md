@@ -452,6 +452,11 @@ bajando, y al final pase fix con atención humana».
 - `Ka$cade` → `Kascade` (normalización `$`→`s`), `Echoes` =
   `Echoes (RADAR O.S.T)` (comparación sin paréntesis), y discos múltiples
   con posición `disco-pista` (p. ej. `2-03`) sin depender de `TPOS`.
+- `_cruza_album` asigna cada pista esperada a su mejor candidata y **no
+  consume las demás**: antes, «Parabol» gastaba «Parabola» como versión
+  extra y Tool/Lateralus marcaba «Parabola» como faltante. Las pistas
+  locales sobrantes se asocian después a la esperada más parecida (versión
+  extra) o quedan como fuera de edición.
 
 ### Clasificación de extras
 - `_BONUS_RE` / `_es_bonus`: demos, remasters, remixes, instrumentales,
@@ -470,11 +475,12 @@ bajando, y al final pase fix con atención humana».
   bonus (TesseracT *One (instrumental)*).
 
 ### Auditoría real (Deezer, 245 álbumes)
-- **121 completos · 52 incompletos · 54 dudosos · 18 sin match**.
-- **119 faltantes reales · 142 extras de edición · 324 versiones extra ·
+- **124 completos · 49 incompletos · 54 dudosos · 18 sin match**.
+- **111 faltantes reales · 108 extras de edición · 282 versiones extra ·
   46 fuera de edición · 9 sueltos/sin identificar · 288 carátulas ausentes**.
-  (Antes de reintentar *Weightless*: 120/53/128; tras descargar sus 9 pistas:
-  121/52/119.)
+  (Evolución: 120/53/128 antes de *Weightless*; 121/52/119 tras descargar
+  sus 9 pistas; 124/49/111 tras corregir el cruce para no consumir
+  candidatos adyacentes.)
 - Casos grandes: Tool/*Ænima* 8, Meshuggah/*Chaosphere Reloaded* 9
   (las pistas base están en *Chaosphere*), Dream Theater/*Live Scenes From
   New York* 13 (directo), Sepultura/*The Roots of Sepultura* 15
@@ -482,15 +488,16 @@ bajando, y al final pase fix con atención humana».
   Animals as Leaders/*Weightless* ya está completa (12/12).
 - Falsos positivos corregidos: *Leprosy* deluxe, *Six Degrees*, *The Last
   Will and Testament*, *Ka$cade*, *Chemotherapy*, *Necromorph*,
-  *Changing Perspectives*, *Cadaverous Mastication*, *Morbid Visions*.
+  *Changing Perspectives*, *Cadaverous Mastication*, *Morbid Visions*,
+  *Parabol/Parabola*.
 - Etiquetas cruzadas detectadas: `Abominant/The Negation` → Decapitated
   (`Sensual Sickness`), `Andreas Steinhöfel/Lateralus` → Tool
   (`Disposition`), `Amon/Sacrificial` → Deicide (`Lunatic of God's
   Creation`), `Clearlight/Spiritual Healing` → Death (`Spiritual Healing`),
   `Pete Seeger/Ænima` y `Sounds of Blackness/Ænima` → Tool, `The
   Rebel/10,000 Days` → Tool, `R.A.V.A.G.E./Piece of Time` → Atheist.
-- 90 de los 119 faltantes tienen un posible fichero local en otro álbum
-  (etiqueta/folder equivocado) y 26 ya están en la cola (todas hechas, bajo
+- 87 de los 111 faltantes tienen un posible fichero local en otro álbum
+  (etiqueta/folder equivocado) y 25 ya están en la cola (todas hechas, bajo
   otro álbum/versión). Antes de descargar, revisar el contexto: muchos se
   arreglan moviendo/reetiquetando.
 - `dedupe` real: 0 duplicados acústicos; las «versiones extra» son audio

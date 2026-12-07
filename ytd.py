@@ -2073,7 +2073,7 @@ def _cruza_album(tracks: list[dict], mb: dict) -> tuple[list, list, list, bool]:
     esperados = mb["media"]
     multi = len({m["disc"] for m in esperados}) > 1
     usados: set[int] = set()
-    faltan, versiones = [], []
+    faltan = []
     for exp in esperados:
         cands = []
         for i, t in enumerate(tracks):
@@ -2092,11 +2092,32 @@ def _cruza_album(tracks: list[dict], mb: dict) -> tuple[list, list, list, bool]:
             faltan.append(exp)
         else:
             usados.add(cands[0][1])
-            for _, j in cands[1:]:
-                if j not in usados:
-                    usados.add(j)
-                    versiones.append((exp, tracks[j]))
-    sobrantes = [t for i, t in enumerate(tracks) if i not in usados]
+    # Las pistas locales que sobran se asocian a la pista esperada más
+    # parecida (versión extra) o quedan como fuera de la edición. No se
+    # consumen antes de tiempo: «Parabol» no debe gastar «Parabola».
+    versiones = []
+    sobrantes = []
+    for i, t in enumerate(tracks):
+        if i in usados:
+            continue
+        mejor: tuple[float, dict] | None = None
+        for exp in esperados:
+            sim = _sim_track(t["title"], exp["title"])
+            mismo_num = t["track"] == exp["pos"]
+            mismo_disc = (not multi) or (t["disc"] is not None
+                                        and t["disc"] == exp["disc"])
+            if mismo_num and mismo_disc and sim >= 0.35:
+                score = 2.0 + sim
+            elif sim >= 0.75:
+                score = 1.0 + sim
+            else:
+                continue
+            if mejor is None or score > mejor[0]:
+                mejor = (score, exp)
+        if mejor:
+            versiones.append((mejor[1], t))
+        else:
+            sobrantes.append(t)
     return faltan, sobrantes, versiones, multi
 
 
