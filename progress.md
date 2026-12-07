@@ -474,29 +474,40 @@ bajando, y al final pase fix con atención humana».
 - Álbum instrumental: «Instrumental» en el título no convierte sus pistas en
   bonus (TesseracT *One (instrumental)*).
 
-### Auditoría real (Deezer, 245 álbumes)
-- **124 completos · 49 incompletos · 54 dudosos · 18 sin match**.
-- **111 faltantes reales · 108 extras de edición · 282 versiones extra ·
+### Auditoría real (Deezer, 238 álbumes)
+- **128 completos · 45 incompletos · 47 dudosos · 18 sin match**.
+- **104 faltantes reales · 108 extras de edición · 282 versiones extra ·
   46 fuera de edición · 9 sueltos/sin identificar · 288 carátulas ausentes**.
   (Evolución: 120/53/128 antes de *Weightless*; 121/52/119 tras descargar
-  sus 9 pistas; 124/49/111 tras corregir el cruce para no consumir
-  candidatos adyacentes.)
-- Casos grandes: Tool/*Ænima* 8, Meshuggah/*Chaosphere Reloaded* 9
-  (las pistas base están en *Chaosphere*), Dream Theater/*Live Scenes From
-  New York* 13 (directo), Sepultura/*The Roots of Sepultura* 15
-  (recopilatorio), TesseracT/*War of Being (instrumentals)* 5.
-  Animals as Leaders/*Weightless* ya está completa (12/12).
+  sus 9 pistas; 124/49/111 tras corregir el cruce; 128/45/104 tras
+  reetiquetar 7 ficheros mal etiquetados.)
+- Casos grandes: Sepultura/*The Roots of Sepultura* 15 (las pistas están en
+  *Roots*), Dream Theater/*Live Scenes From New York* 13 (directo; hay un
+  duplicado parcial en *Metropolis 2000*), Meshuggah/*Chaosphere Reloaded*
+  8 (las pistas base están en *Chaosphere*), Tool/*Ænima* 6, TesseracT/
+  *War of Being (instrumentals)* 5. Animals as Leaders/*Weightless* ya está
+  completa (12/12).
 - Falsos positivos corregidos: *Leprosy* deluxe, *Six Degrees*, *The Last
   Will and Testament*, *Ka$cade*, *Chemotherapy*, *Necromorph*,
   *Changing Perspectives*, *Cadaverous Mastication*, *Morbid Visions*,
   *Parabol/Parabola*.
-- Etiquetas cruzadas detectadas: `Abominant/The Negation` → Decapitated
-  (`Sensual Sickness`), `Andreas Steinhöfel/Lateralus` → Tool
-  (`Disposition`), `Amon/Sacrificial` → Deicide (`Lunatic of God's
-  Creation`), `Clearlight/Spiritual Healing` → Death (`Spiritual Healing`),
-  `Pete Seeger/Ænima` y `Sounds of Blackness/Ænima` → Tool, `The
-  Rebel/10,000 Days` → Tool, `R.A.V.A.G.E./Piece of Time` → Atheist.
-- 87 de los 111 faltantes tienen un posible fichero local en otro álbum
+- Etiquetas cruzadas detectadas y corregidas (7): `Abominant/The Negation`
+  → Decapitated (`Sensual Sickness`), `Andreas Steinhöfel/Lateralus` → Tool
+  (`Disposition`), `Clearlight/Spiritual Healing` → Death (`Spiritual
+  Healing`), `Pete Seeger/Ænima` y `Sounds of Blackness/Ænima` → Tool
+  (`Cesaro Summability`, `Intermission`), `The Rebel/10,000 Days` y
+  `Tool/Vicarious` → Tool/*10,000 Days* (`The Pot`, `Vicarious`). Resultado:
+  Tool/*10,000 Days*, *Lateralus*, Death/*Spiritual Healing* y
+  Decapitated/*The Negation* completos; Tool/*Ænima* baja de 8 a 6.
+  Movimientos hechos con `ytd fix --artista/--album/--pista`; copia de
+  seguridad en `/tmp/opencode/fix_tags_backup.tgz`.
+- Pendientes de revisar (no movidos): `Amon/Sacrificial` y `Amon/Feasting
+  the Beast` (posible Deicide, pero son demos), `R.A.V.A.G.E./Piece of
+  Time` → Atheist, Dream Theater/*Metropolis 2000* ↔ *Live Scenes* (mismo
+  concierto), Sepultura/*The Roots of Sepultura* ↔ *Roots*, Meshuggah/
+  *Chaosphere Reloaded* ↔ *Chaosphere*, TesseracT instrumentales (solo hay
+  versiones vocales).
+- 80 de los 104 faltantes tienen un posible fichero local en otro álbum
   (etiqueta/folder equivocado) y 25 ya están en la cola (todas hechas, bajo
   otro álbum/versión). Antes de descargar, revisar el contexto: muchos se
   arreglan moviendo/reetiquetando.
@@ -522,5 +533,8 @@ bajando, y al final pase fix con atención humana».
   sobrantes/sin match y contexto (fichero local/cola) en `~/Música`.
 - Reintento real de las 9 pistas de *Weightless*: 9/9 descargadas y
   auditadas como álbum completo. La biblioteca pasa a 2322 MP3.
+- Reetiquetado real de 7 ficheros con `ytd fix`: 4 álbumes pasan a completos
+  y la auditoría final queda en 238 álbumes (128 completos, 45 incompletos,
+  104 faltantes, 47 dudosos).
 - MusicBrainz siguió devolviendo 503 intermitentes; Deezer fue la fuente
   estable. Reauditar con `--fuente mb` cuando vuelva el servicio.
