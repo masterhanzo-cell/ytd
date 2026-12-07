@@ -250,6 +250,48 @@ ytd dedupe --umbral 0.95      # similitud mínima (por defecto 0,98: copias exac
   cada 40 huellas**: se puede cortar con `Ctrl+C` y relanzar sin perder lo
   ya calculado (aprox. 1 h para 1900 pistas la primera vez).
 
+## 5c. Auditoría de álbumes (`ytd audit`)
+
+Compara cada álbum con su edición de referencia (MusicBrainz y, si falla,
+Deezer) y dice qué pistas **faltan de verdad** (no solo huecos de
+numeración), qué ficheros son extras de edición, qué versiones extra hay y
+qué etiquetas de artista/álbum no cuadran.
+
+```bash
+ytd audit                          # audita toda la biblioteca (auto)
+ytd audit Opeth                    # solo «Artista / Álbum» que contenga «Opeth»
+ytd audit --fuente deezer          # usa Deezer si MusicBrainz da 503
+ytd audit --fuente mb              # solo MusicBrainz (más reintentos)
+ytd audit --informe auditoria.txt  # guarda el detalle completo en un fichero
+ytd audit --limite 10              # prueba rápida con los 10 primeros
+ytd audit --refrescar              # ignora la caché (audit.json)
+ytd audit --encolar                # busca en YouTube las que falten y las encola
+ytd audit --encolar --si           # ídem sin preguntar (mejor resultado ≥50 %)
+```
+
+- El cruce es por **nº de pista + título**, tolerante a mayúsculas, tildes,
+  «(Live)», «(Remastered)», erratas y palabras juntas («Chemo Therapy» =
+  «Chemotherapy»), y a discos múltiples sin `TPOS`.
+- «faltantes» = pistas del álbum base que no están. Los **extras de edición**
+  (demos, remasters, remixes, instrumentales, directos de una edición deluxe,
+  etc.) se separan y no cuentan como hueco; en un disco en directo las pistas
+  «live» sí cuentan. Los grupos de 1-2 pistas comparados con una edición de
+  ≥4 se marcan como single/outtake, y las ediciones combinadas con directo y
+  grupo parcial como dudosas.
+- «versiones extra» = mismo título/nº pero **audio distinto** (directos,
+  demos, remasters). No son duplicados acústicos: `dedupe` no los borra;
+  decide tú si los conservas, los retiquetas o los quitas.
+- «match dudoso» = el artista o el álbum de las etiquetas no coincide con la
+  fuente (p. ej. `Andreas Steinhöfel / Lateralus` → en realidad es Tool).
+  Corrígelo con `ytd edit` antes de encolar nada.
+- `--encolar` solo actúa sobre matches fiables (`sim_artista ≥0.5`,
+  `sim_album ≥0.6`), evita vídeos que ya estén en la biblioteca o en la cola
+  y salta los dudosos. Con `--si` elige el mejor resultado ≥50 %.
+- `auto` intenta MusicBrainz con un reintento y cae a Deezer si falla o no
+  hay match; `mb` reintenta más y `deezer` va directo. La caché guarda ambas
+  fuentes (`artista|álbum` y `deezer:artista|álbum`): la segunda pasada es
+  casi instantánea.
+
 ## 6. Otros comandos
 
 ```bash
@@ -408,6 +450,12 @@ ytd edit archivo.mp3 --yes  # aplica directamente la mejor sugerencia
 
 ## Registro de versión rápida
 
+- **v2.3** — `ytd audit`: audita cada álbum contra MusicBrainz o Deezer
+  (`--fuente auto|mb|deezer`), con caché en `audit.json`. Cruce tolerante
+  (títulos, erratas, multi-disco), separación de extras de edición y
+  directos, detección de singles/ediciones combinadas y `--encolar` para
+  buscar y encolar solo los huecos reales. Incluye `--informe`, `--limite`
+  y `--refrescar`.
 - **v2.2.1** — `ytd fix --todo` ya no borra la caché entera: conserva las
   huellas de `dedupe` y las medidas de volumen; las miniaturas se piden
   directamente a `i.ytimg.com` (sin yt-dlp), mucho más rápido.

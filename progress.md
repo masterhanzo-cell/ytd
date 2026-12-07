@@ -424,3 +424,96 @@ bajando, y al final pase fix con atención humana».
   `revision` (antes solo en clean/dedupe/retry/normalizar).
 - Probado en sandbox: `fix --todo` conserva fp/vol y borra lo viejo;
   extracción de id para watch/youtu.be/shorts/music.youtube.
+
+## v2.3 — `ytd audit` (faltantes por álbum, extras y etiquetas dudosas)
+
+### Implementación
+- `ytd audit [patrón]` cruza cada grupo `Artista/Álbum` de la biblioteca con
+  el tracklist de **MusicBrainz** y, si falla, de **Deezer**:
+  `--fuente auto|mb|deezer` (`auto` = 1 intento de MB y caída rápida a
+  Deezer; `mb` = 4 reintentos; `deezer` = directo).
+- Caché en `~/.local/state/ytd/audit.json`: claves `artista|álbum` (MB) y
+  `deezer:artista|álbum` (Deezer). `--refrescar` la ignora; se guarda cada
+  10 álbumes para poder cortar sin perder trabajo.
+- Salida: completos, incompletos con faltantes reales, dudosos (artista,
+  álbum, single/outtake, edición combinada), sin match, extras de edición,
+  versiones extra, sobrantes, sueltos y carátulas ausentes.
+  `--informe` escribe el detalle; `--limite` y `--patron` permiten pruebas.
+- `--encolar` busca en YouTube solo los faltantes reales de matches fiables
+  (`sim_artista ≥0.5`, `sim_album ≥0.6`), evita vids ya en biblioteca/cola y
+  salta dudosos; `--si` elige el mejor resultado ≥50 %.
+
+### Cruce de pistas
+- `_norm_titulo`, `_sim_album`, `_tokens_track`, `_sim_track`: tolerancia a
+  prefijos, títulos de 1 carácter (`§1`, `H.`), créditos `feat./ft.`,
+  mayúsculas, tildes, puntuación y **palabras juntas/erratas**
+  (`Chemo Therapy` = `Chemotherapy`, `Necro Morph` = `Necromorph`,
+  `Cadeverous` ≈ `Cadaverous`) mediante `difflib` sobre el título compacto.
+- `Ka$cade` → `Kascade` (normalización `$`→`s`), `Echoes` =
+  `Echoes (RADAR O.S.T)` (comparación sin paréntesis), y discos múltiples
+  con posición `disco-pista` (p. ej. `2-03`) sin depender de `TPOS`.
+
+### Clasificación de extras
+- `_BONUS_RE` / `_es_bonus`: demos, remasters, remixes, instrumentales,
+  versiones, ediciones, directos de edición deluxe, sesiones, tomas,
+  «re-recorded», pistas de batería/ritmo, karaoke, acústico, orquestal,
+  O.S.T, «unreleased», «jam», «original», etc.
+- `_es_live_album`: en un disco en directo las pistas «live» son el álbum,
+  no extras.
+- Grupos de 1-2 pistas contra ediciones de ≥4 → dudosos «single/outtake».
+- Ediciones combinadas (`&`/`/`) con directo y grupo local <50 % → dudosos
+  «combinado» (evita contar como faltantes un duplicado parcial, p. ej.
+  Kamelot *Poetry for the Poisoned & Live From Wacken*).
+- Ediciones combinadas sin directo: las pistas más allá del último número
+  local se consideran bonus (p. ej. *Morbid Visions / Bestial Devastation*).
+- Álbum instrumental: «Instrumental» en el título no convierte sus pistas en
+  bonus (TesseracT *One (instrumental)*).
+
+### Auditoría real (Deezer, 245 álbumes)
+- **121 completos · 52 incompletos · 54 dudosos · 18 sin match**.
+- **119 faltantes reales · 142 extras de edición · 324 versiones extra ·
+  46 fuera de edición · 9 sueltos/sin identificar · 288 carátulas ausentes**.
+  (Antes de reintentar *Weightless*: 120/53/128; tras descargar sus 9 pistas:
+  121/52/119.)
+- Casos grandes: Tool/*Ænima* 8, Meshuggah/*Chaosphere Reloaded* 9
+  (las pistas base están en *Chaosphere*), Dream Theater/*Live Scenes From
+  New York* 13 (directo), Sepultura/*The Roots of Sepultura* 15
+  (recopilatorio), TesseracT/*War of Being (instrumentals)* 5.
+  Animals as Leaders/*Weightless* ya está completa (12/12).
+- Falsos positivos corregidos: *Leprosy* deluxe, *Six Degrees*, *The Last
+  Will and Testament*, *Ka$cade*, *Chemotherapy*, *Necromorph*,
+  *Changing Perspectives*, *Cadaverous Mastication*, *Morbid Visions*.
+- Etiquetas cruzadas detectadas: `Abominant/The Negation` → Decapitated
+  (`Sensual Sickness`), `Andreas Steinhöfel/Lateralus` → Tool
+  (`Disposition`), `Amon/Sacrificial` → Deicide (`Lunatic of God's
+  Creation`), `Clearlight/Spiritual Healing` → Death (`Spiritual Healing`),
+  `Pete Seeger/Ænima` y `Sounds of Blackness/Ænima` → Tool, `The
+  Rebel/10,000 Days` → Tool, `R.A.V.A.G.E./Piece of Time` → Atheist.
+- 90 de los 119 faltantes tienen un posible fichero local en otro álbum
+  (etiqueta/folder equivocado) y 26 ya están en la cola (todas hechas, bajo
+  otro álbum/versión). Antes de descargar, revisar el contexto: muchos se
+  arreglan moviendo/reetiquetando.
+- `dedupe` real: 0 duplicados acústicos; las «versiones extra» son audio
+  distinto (directos, remixes, demos), no copias exactas.
+
+### yt-dlp y fallos de descarga
+- yt-dlp del sistema `2026.08.19` no resolvía el desafío `n`/SABR; el error
+  de las 14 fallidas era `yt-dlp terminó con código 1`.
+- Instalado a nivel usuario `yt-dlp 2026.12.6` + `yt-dlp-ejs 0.9.0` en
+  `~/.local` (el `~/.local/bin/yt-dlp` tiene prioridad sobre `/usr/bin`).
+  Causa: EJS 0.8.0 incompatible con deno 2.9.5. Probado con
+  `Wp7vOztu0xQ` (Somnarium): descarga correcta.
+- Las 14 fallidas: 9 son *Weightless* (faltantes reales) y 5 son del
+  álbum autotitulado (ya presentes en la biblioteca; serían duplicados).
+  Reintentadas las 9 de *Weightless* con `ytd dl --desatendido`: 9/9
+  descargadas, ReplayGain aplicado y álbum completo (12/12). Las 5 del
+  autotitulado se dejan como están para no duplicar.
+
+### Pruebas
+- `python3 -m py_compile ytd.py` y auditoría completa repetida varias veces
+  con caché Deezer (~23 s), más TSV de faltantes/dudosos/bonus/versiones/
+  sobrantes/sin match y contexto (fichero local/cola) en `~/Música`.
+- Reintento real de las 9 pistas de *Weightless*: 9/9 descargadas y
+  auditadas como álbum completo. La biblioteca pasa a 2322 MP3.
+- MusicBrainz siguió devolviendo 503 intermitentes; Deezer fue la fuente
+  estable. Reauditar con `--fuente mb` cuando vuelva el servicio.

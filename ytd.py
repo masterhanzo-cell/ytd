@@ -12,6 +12,7 @@ completos) y una cola persistente con reintentos.
 from __future__ import annotations
 
 import argparse
+import difflib
 import hashlib
 import json
 import os
@@ -21,6 +22,7 @@ import subprocess
 import sys
 import time
 import tomllib
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -66,6 +68,7 @@ QUEUE_FILE = STATE_DIR / "queue.json"
 LIBRARY_FILE = STATE_DIR / "library.json"
 CACHE_FILE = STATE_DIR / "cache.json"
 REVISION_FILE = STATE_DIR / "revision.json"
+AUDIT_FILE = STATE_DIR / "audit.json"
 TMP_DIR = STATE_DIR / "tmp"
 
 DEFAULT_CONFIG = """\
@@ -264,14 +267,14 @@ def _mb_get(url: str):
     return json.loads(_http_get(url, ua="ytd/1.0 (biblioteca personal)"))
 
 
-def _mb_get_retry(url: str, tries: int = 4):
+def _mb_get_retry(url: str, tries: int = 6):
     """Igual que _mb_get pero con reintentos ante 503/429/5xx."""
     for intento in range(tries):
         try:
             return _mb_get(url)
         except urllib.error.HTTPError as e:
             if e.code in (429, 500, 502, 503, 504) and intento < tries - 1:
-                pausa = 3 * (intento + 1)
+                pausa = 4 * (intento + 1)
                 warn(f"MusicBrainz saturado ({e.code}); reintento en {pausa}s...")
                 time.sleep(pausa)
                 continue
@@ -1725,6 +1728,722 @@ def _duracion_mp3(path: Path) -> float:
         return 0.0
 
 
+# ---------------------------------------------------------------- auditoría --
+def _norm_titulo(t: str) -> str:
+    """Minúsculas, sin acentos, sin paréntesis ni puntuación."""
+    t = unicodedata.normalize("NFKD", (t or "").lower())
+    t = "".join(ch for ch in t if not unicodedata.combining(ch))
+    t = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", t)
+    t = re.sub(r"[^\w\s]", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def _sim_album(a: str, b: str) -> float:
+    """Parecido de títulos de álbum, tolerando prefijos/sufijos del artista.
+
+    «Live 2017» y «Animals As Leaders Live 2017» cuentan como 0.9, no 0.4."""
+    s = _similarity(a, b)
+    na, nb = _norm_titulo(a), _norm_titulo(b)
+    if na and nb and (na in nb or nb in na):
+        s = max(s, 0.9)
+    return s
+
+
+def _tokens_track(s: str) -> set[str]:
+    """Tokens de un título de pista, conservando los de 1 carácter (§1, H.)."""
+    s = (s or "").lower().replace("$", "s").replace("@", "a")
+    s = re.sub(r"\b(?:feat|ft|featuring)\.?\s+.*$", " ", s)
+    s = re.sub(r"[^\w\s]", " ", s)
+    return set(s.split())
+
+
+def _sim_track(a: str, b: str) -> float:
+    """Parecido de títulos de pista, tolerante a prefijos y títulos cortos."""
+    ta, tb = _tokens_track(a), _tokens_track(b)
+    if not ta or not tb:
+        return 0.0
+    s = len(ta & tb) / len(ta | tb)
+    if ta <= tb or tb <= ta:
+        small = ta if ta <= tb else tb
+        if len(small) >= 2:
+            s = max(s, 0.9)
+    # «Echoes» y «Echoes (RADAR O.S.T)» son la misma pista
+    ba, bb = _norm_titulo(a), _norm_titulo(b)
+    if ba and ba == bb:
+        s = max(s, 0.9)
+    # typos, plurales y palabras juntas: «Cadeverous»/«Cadaverous»,
+    # «Chemotherapy»/«Chemo Therapy», «Necromorph»/«Necro Morph»
+    ca, cb = re.sub(r"\s+", "", ba), re.sub(r"\s+", "", bb)
+    if ca and cb:
+        if difflib.SequenceMatcher(None, ca, cb).ratio() >= 0.85:
+            s = max(s, 0.9)
+    return s
+
+
+_BONUS_RE = re.compile(
+    r"\b(demo|demos|rehearsal|rehearsals|remaster|remastered|remix|remixed|"
+    r"instrumental|instrumentals|version|edit|alternate|take|rough|session|"
+    r"outtake|outtakes|pre-production|pre production|bonus|reissue|"
+    r"anniversary|mix|re-recorded|rerecorded|drum tracks|drum & bass|"
+    r"rhythm tracks|no bass|no vox|scratch|karaoke|orchestral|acoustic|"
+    r"o\.s\.t|expanded|deluxe|special edition|sessions?|unreleased|"
+    r"jam|original)\b", re.IGNORECASE)
+
+
+def _es_bonus(titulo: str) -> bool:
+    """¿La pista parece extra de edición (demo, remaster, instrumental...)?
+
+    No se considera «live»: en un disco en directo esas pistas son el álbum."""
+    return bool(_BONUS_RE.search(titulo or ""))
+
+
+def _pos_etiqueta(e: dict, multi: bool) -> str:
+    """Posición legible: «03» o «2-03» en álbumes multi-disco."""
+    pos = int(e.get("pos") or 0)
+    if multi:
+        return f'{int(e.get("disc") or 1)}-{pos:02d}'
+    return f"{pos:02d}"
+
+
+def _es_live_album(album: str, tracks: list[dict]) -> bool:
+    """¿El grupo local es un disco en directo? (para no tratar «live» como bonus)."""
+    if re.search(r"\blive\b|concert|ao vivo|en directo|unplugged",
+                 album or "", re.IGNORECASE):
+        return True
+    if tracks:
+        con_live = sum(
+            1 for t in tracks
+            if re.search(r"\blive\b", t.get("title") or "", re.IGNORECASE))
+        if con_live >= max(1, len(tracks) // 2):
+            return True
+    return False
+
+
+def _grupos_biblioteca(root: Path) -> dict[tuple[str, str], list[dict]]:
+    """Agrupa los MP3 por (artista, álbum) leyendo sus etiquetas."""
+    grupos: dict[tuple[str, str], list[dict]] = {}
+    for f in sorted(root.rglob("*.mp3")):
+        tags = _load_tags(f)
+        art = _textframe(tags, "TPE1")
+        alb = _textframe(tags, "TALB")
+        if not art or not alb:
+            continue
+        n = _textframe(tags, "TRCK").split("/")[0]
+        d = _textframe(tags, "TPOS").split("/")[0]
+        grupos.setdefault((art, alb), []).append({
+            "path": f,
+            "track": int(n) if n.isdigit() else None,
+            "disc": int(d) if d.isdigit() else None,
+            "title": _textframe(tags, "TIT2") or f.stem,
+            "dur": _duracion_mp3(f),
+            "cover": bool(tags and tags.getall("APIC")),
+        })
+    return grupos
+
+
+def _mb_audit_album(artista: str, album: str, objetivo: int,
+                    cache: dict, refrescar: bool,
+                    intentos: int = 1) -> dict | None:
+    """Busca la edición de MusicBrainz que mejor encaja con un álbum local.
+
+    Cachea el listado de pistas en audit.json (clave «artista|álbum»)."""
+    clave = f"{artista}|{album}"
+    if not refrescar and cache.get(clave):
+        datos = cache[clave]
+        datos.setdefault("fuente", "musicbrainz")
+        datos.setdefault(
+            "sim_album",
+            round(_sim_album(album, datos.get("titulo") or ""), 2))
+        datos.setdefault(
+            "sim_artista",
+            round(_similarity(artista, datos.get("artista") or ""), 2))
+        datos.setdefault(
+            "confianza",
+            round(datos["sim_album"] * 0.6 + datos["sim_artista"] * 0.4, 2))
+        return datos
+
+    def buscar(consulta: str) -> list[dict]:
+        q = urllib.parse.quote(consulta)
+        return (_mb_get_retry(
+            f"https://musicbrainz.org/ws/2/release/?query={q}&fmt=json&limit=8",
+            tries=intentos,
+        ) or {}).get("releases") or []
+
+    try:
+        hits = buscar(f'release:"{album}" AND artist:"{artista}"')
+        if not hits:
+            # posible etiqueta de artista equivocada: busca solo por álbum
+            alternativos = buscar(f'release:"{album}"')
+            alternativos.sort(
+                key=lambda h: _sim_album(album, h.get("title") or ""),
+                reverse=True)
+            if (alternativos
+                    and _sim_album(album, alternativos[0].get("title") or "")
+                    >= 0.8):
+                hits = alternativos
+    except Exception as e:
+        warn(f"MusicBrainz no respondió para «{album}»: {e}")
+        return None
+    if not hits:
+        return None
+
+    def puntua(h: dict) -> float:
+        s = 3.0 * _sim_album(album, h.get("title") or "")
+        cred = (h.get("artist-credit") or [{}])[0]
+        nombre = ""
+        if isinstance(cred, dict):
+            nombre = (cred.get("artist") or {}).get("name") or ""
+        s += 2.0 * _similarity(artista, nombre)
+        if (h.get("status") or "").lower() == "official":
+            s += 0.4
+        rg = h.get("release-group") or {}
+        if (rg.get("primary-type") or "").lower() == "album":
+            s += 0.3
+        secundarios = {x.lower() for x in (rg.get("secondary-types") or [])}
+        if "compilation" in secundarios:
+            s -= 1.2
+        try:
+            cuenta = int(h.get("track-count") or 0)
+        except (TypeError, ValueError):
+            cuenta = 0
+        if cuenta and objetivo:
+            s -= 1.5 * abs(cuenta - objetivo) / max(cuenta, objetivo)
+        return s
+
+    hits.sort(key=puntua, reverse=True)
+    elegido = hits[0]
+    try:
+        rel = _mb_get_retry(
+            f"https://musicbrainz.org/ws/2/release/{elegido['id']}"
+            "?fmt=json&inc=media+recordings+artist-credits+release-groups",
+            tries=intentos,
+        ) or {}
+    except Exception as e:
+        warn(f"MusicBrainz no dio el detalle de «{album}»: {e}")
+        return None
+    media = []
+    for med in rel.get("media") or []:
+        for tr in med.get("tracks") or []:
+            media.append({
+                "disc": int(med.get("position") or 1),
+                "pos": int(tr.get("position") or 0),
+                "title": tr.get("title") or "",
+            })
+    cred = (rel.get("artist-credit") or [{}])[0]
+    nombre = (cred.get("artist") or {}).get("name") if isinstance(cred, dict) else ""
+    titulo_mb = rel.get("title") or elegido.get("title") or ""
+    sim_album = round(_sim_album(album, titulo_mb), 2)
+    sim_artista = round(_similarity(artista, nombre or ""), 2)
+    datos = {
+        "fuente": "musicbrainz",
+        "mbid": rel.get("id") or elegido.get("id"),
+        "titulo": titulo_mb,
+        "artista": nombre or "",
+        "fecha": (rel.get("date") or "")[:10],
+        "media": media,
+        "sim_album": sim_album,
+        "sim_artista": sim_artista,
+        "confianza": round(sim_album * 0.6 + sim_artista * 0.4, 2),
+    }
+    cache[clave] = datos
+    return datos
+
+
+def _deezer_get(url: str) -> dict:
+    """GET a la API pública de Deezer (sin clave)."""
+    try:
+        data = json.loads(_http_get(url, ua="ytd/2.3 (masterhanzo@gmail.com)"))
+    except Exception:
+        return {}
+    if not isinstance(data, dict) or data.get("error"):
+        return {}
+    return data
+
+
+def _deezer_audit_album(artista: str, album: str, objetivo: int,
+                        cache: dict, refrescar: bool) -> dict | None:
+    """Tracklist de Deezer como alternativa cuando MusicBrainz está saturado.
+
+    Cachea el listado en audit.json bajo la clave «deezer:artista|álbum»."""
+    clave = f"deezer:{artista}|{album}"
+    if not refrescar and cache.get(clave):
+        datos = cache[clave]
+        datos.setdefault("fuente", "deezer")
+        datos.setdefault(
+            "sim_album",
+            round(_sim_album(album, datos.get("titulo") or ""), 2))
+        datos.setdefault(
+            "sim_artista",
+            round(_similarity(artista, datos.get("artista") or ""), 2))
+        datos.setdefault(
+            "confianza",
+            round(datos["sim_album"] * 0.6 + datos["sim_artista"] * 0.4, 2))
+        return datos
+
+    def buscar(consulta: str) -> list[dict]:
+        q = urllib.parse.quote(consulta)
+        return _deezer_get(
+            f"https://api.deezer.com/search/album?q={q}&limit=10"
+        ).get("data") or []
+
+    try:
+        hits = buscar(f"{artista} {album}")
+        # añade también los resultados por álbum: ayuda con etiquetas de
+        # artista equivocadas (p. ej. «Andreas Steinhöfel / Lateralus» → Tool)
+        vistos = {h.get("id") for h in hits}
+        for h in buscar(album):
+            if h.get("id") not in vistos:
+                hits.append(h)
+                vistos.add(h.get("id"))
+    except Exception as e:
+        warn(f"Deezer no respondió para «{album}»: {e}")
+        return None
+    if not hits:
+        return None
+
+    def puntua(h: dict) -> float:
+        s = 3.0 * _sim_album(album, h.get("title") or "")
+        s += 2.0 * _similarity(
+            artista, ((h.get("artist") or {}).get("name") or ""))
+        if (h.get("record_type") or "").lower() == "album":
+            s += 0.3
+        try:
+            cuenta = int(h.get("nb_tracks") or 0)
+        except (TypeError, ValueError):
+            cuenta = 0
+        if cuenta and objetivo:
+            s -= 1.5 * abs(cuenta - objetivo) / max(cuenta, objetivo)
+        return s
+
+    hits.sort(key=puntua, reverse=True)
+    elegido = hits[0]
+    aid = elegido.get("id")
+    try:
+        alb = _deezer_get(f"https://api.deezer.com/album/{aid}")
+        if not alb:
+            return None
+        pistas: list[dict] = []
+        index = 0
+        while True:
+            pagina = _deezer_get(
+                f"https://api.deezer.com/album/{aid}/tracks"
+                f"?limit=100&index={index}")
+            data = pagina.get("data") or []
+            pistas.extend(data)
+            total = int(pagina.get("total") or 0)
+            index += len(data)
+            if not data or index >= total:
+                break
+    except Exception as e:
+        warn(f"Deezer no dio el detalle de «{album}»: {e}")
+        return None
+    if not pistas:
+        return None
+    media = []
+    for i, tr in enumerate(pistas, 1):
+        media.append({
+            "disc": int(tr.get("disk_number") or 1),
+            "pos": int(tr.get("track_position") or i),
+            "title": tr.get("title") or "",
+        })
+    titulo = alb.get("title") or elegido.get("title") or ""
+    nombre = ((alb.get("artist") or {}).get("name")
+              or (elegido.get("artist") or {}).get("name") or "")
+    sim_album = round(_sim_album(album, titulo), 2)
+    sim_artista = round(_similarity(artista, nombre), 2)
+    datos = {
+        "fuente": "deezer",
+        "mbid": str(aid),
+        "titulo": titulo,
+        "artista": nombre,
+        "fecha": (alb.get("release_date") or "")[:10],
+        "media": media,
+        "sim_album": sim_album,
+        "sim_artista": sim_artista,
+        "confianza": round(sim_album * 0.6 + sim_artista * 0.4, 2),
+    }
+    cache[clave] = datos
+    return datos
+
+
+def _cruza_album(tracks: list[dict], mb: dict) -> tuple[list, list, list, bool]:
+    """Compara las pistas locales con el tracklist de MusicBrainz.
+
+    Devuelve (faltan, sobrantes, versiones_extra, multi_disco)."""
+    esperados = mb["media"]
+    multi = len({m["disc"] for m in esperados}) > 1
+    usados: set[int] = set()
+    faltan, versiones = [], []
+    for exp in esperados:
+        cands = []
+        for i, t in enumerate(tracks):
+            if i in usados:
+                continue
+            sim = _sim_track(t["title"], exp["title"])
+            mismo_num = t["track"] == exp["pos"]
+            mismo_disc = (not multi) or (t["disc"] is not None
+                                        and t["disc"] == exp["disc"])
+            if mismo_num and mismo_disc and sim >= 0.35:
+                cands.append((2.0 + sim, i))
+            elif sim >= 0.75:
+                cands.append((1.0 + sim, i))
+        cands.sort(reverse=True)
+        if not cands:
+            faltan.append(exp)
+        else:
+            usados.add(cands[0][1])
+            for _, j in cands[1:]:
+                if j not in usados:
+                    usados.add(j)
+                    versiones.append((exp, tracks[j]))
+    sobrantes = [t for i, t in enumerate(tracks) if i not in usados]
+    return faltan, sobrantes, versiones, multi
+
+
+def _encolar_faltantes(cfg: Config, resultados: list[dict], si: bool) -> None:
+    """Busca en YouTube cada pista faltante y la encola."""
+    faltantes = [(r, exp) for r in resultados
+                 if r["mb"] and not r.get("dudoso") and r["faltan"]
+                 for exp in r["faltan"]]
+    if not faltantes:
+        ok("No hay pistas faltantes que encolar")
+        return
+    info(f"{len(faltantes)} pistas faltantes; buscando en YouTube...")
+    q = load_queue()
+    lib = load_library()
+    n = 0
+    for r, exp in faltantes:
+        etiqueta = (f'{r["art"]} / {r["alb"]} · '
+                    f'{_pos_etiqueta(exp, r.get("multi", False))} '
+                    f'«{exp["title"]}»')
+        if (r["mb"].get("sim_artista", 1) < 0.5
+                or r["mb"].get("sim_album", 1) < 0.6):
+            warn(f"  {etiqueta}: match de álbum dudoso, no encolo")
+            continue
+        consulta = f'{r["art"]} {r["alb"]} {exp["title"]}'
+        try:
+            data = ytdlp_json(f"ytsearch5:{consulta}", cfg, flat=True)
+        except RuntimeError as e:
+            warn(f"  {etiqueta}: búsqueda falló ({e})")
+            continue
+        cands = []
+        for e in (data.get("entries") or []):
+            if not e:
+                continue
+            vid = e.get("id")
+            url = (e.get("webpage_url")
+                   or (f"https://youtu.be/{vid}" if vid else e.get("url")))
+            if not url:
+                continue
+            cands.append({
+                "vid": vid, "url": url,
+                "title": e.get("title") or vid or url,
+                "channel": e.get("channel") or e.get("uploader") or "",
+                "duration": e.get("duration") or 0,
+            })
+        falso = {"title": f'{r["art"]} - {exp["title"]}',
+                 "playlist": f'{r["art"]} - {r["alb"]}'}
+        punt = sorted(
+            ((_puntua_rescate(falso, c, lib), c) for c in cands),
+            key=lambda par: par[0], reverse=True)
+        punt = [(sc, c) for sc, c in punt if sc > 0]
+        if not punt:
+            warn(f"  {etiqueta}: sin resultados utilizables")
+            continue
+        if si:
+            sc, cand = punt[0]
+            if sc < 0.5:
+                warn(f"  {etiqueta}: mejor resultado dudoso ({sc:.0%})")
+                continue
+        else:
+            print(f"\n  {c(BOLD, etiqueta)}  →  {c(DIM, consulta)}")
+            for i, (sc, cnd) in enumerate(punt[:3], 1):
+                mm, ss = divmod(int(cnd.get("duration") or 0), 60)
+                canal = cnd["channel"]
+                print(f"    [{i}] {sc:.0%}  {cnd['title']}")
+                print(f"        {c(DIM, f'{mm}:{ss:02d}   {canal}'.strip())}")
+            try:
+                rta = input("  ¿Encolar? (1-3, Enter=1, n=no): ")
+            except (EOFError, KeyboardInterrupt):
+                rta = "n"
+            rta = rta.strip().lower()
+            if rta in ("n", "no"):
+                continue
+            if not rta:
+                rta = "1"
+            if not (rta.isdigit() and 1 <= int(rta) <= len(punt[:3])):
+                continue
+            cand = punt[int(rta) - 1][1]
+        vid = cand.get("vid")
+        if vid and vid in lib:
+            ok(f"  {etiqueta}: ya está en biblioteca ({cand['title']})")
+            continue
+        if any(it.get("vid") == vid and it["status"] in ("pending", "done")
+               for it in q["items"]):
+            ok(f"  {etiqueta}: ya está en la cola")
+            continue
+        q["items"].append({
+            "uuid": uuid.uuid4().hex[:8],
+            "vid": vid,
+            "url": cand["url"],
+            "title": f'{r["art"]} - {exp["title"]}',
+            "status": "pending",
+            "error": None,
+            "playlist": f'{r["art"]} - {r["alb"]}',
+            "origen": "auditoria",
+        })
+        n += 1
+        ok(f"  + {etiqueta}  →  {cand['title']}")
+        if n % 10 == 0:
+            save_queue(q)
+    save_queue(q)
+    if n:
+        ok(f"{n} pistas encoladas. Ejecuta 'ytd dl' para descargarlas")
+    else:
+        warn("No se encoló ninguna pista")
+
+
+def cmd_audit(cfg: Config, patron: str | None = None, encolar: bool = False,
+              si: bool = False, informe: str | None = None,
+              refrescar: bool = False, limite: int | None = None,
+              fuente: str = "auto") -> None:
+    """Audita la biblioteca contra MusicBrainz/Deezer: faltantes y versiones."""
+    root = cfg.music_dir
+    fichs = sorted(root.rglob("*.mp3"))
+    if not fichs:
+        fail(f"No hay MP3 en {root}")
+    try:  # que el avance se vea también si la salida va a un fichero
+        sys.stdout.reconfigure(line_buffering=True)
+    except Exception:
+        pass
+    grupos = _grupos_biblioteca(root)
+    claves = sorted(grupos)
+    if patron:
+        p = patron.lower()
+        claves = [k for k in claves
+                  if p in f"{k[0]} / {k[1]}".lower()]
+    if limite:
+        claves = claves[:limite]
+    print(f"Auditando {len(claves)} álbumes ({len(fichs)} MP3) en {root}\n")
+    cache = _read_json(AUDIT_FILE, {})
+    resultados = []
+    for i, (art, alb) in enumerate(claves, 1):
+        tracks = grupos[(art, alb)]
+        objetivo = max((t["track"] or 0) for t in tracks) or len(tracks)
+        mb = None
+        if fuente in ("auto", "mb"):
+            mb = _mb_audit_album(art, alb, objetivo, cache, refrescar,
+                                 intentos=4 if fuente == "mb" else 1)
+        if not mb and fuente in ("auto", "deezer"):
+            mb = _deezer_audit_album(art, alb, objetivo, cache, refrescar)
+        if mb:
+            faltan, sobrantes, versiones, multi = _cruza_album(tracks, mb)
+            live_album = _es_live_album(alb, tracks)
+            combinado = (" / " in (mb.get("titulo") or "")
+                         and alb.lower() in (mb.get("titulo") or "").lower())
+            max_local = max((t["track"] or 0) for t in tracks)
+            if not max_local:
+                combinado = False
+            instrumental_album = "instrumental" in alb.lower()
+            core, bonus = [], []
+            for e in faltan:
+                if (_es_bonus(e["title"])
+                        and not (instrumental_album
+                                 and re.search(r"\binstrumental\b",
+                                               e["title"] or "",
+                                               re.IGNORECASE))):
+                    bonus.append(e)
+                elif (not live_album
+                      and re.search(r"\blive\b", e["title"] or "",
+                                    re.IGNORECASE)):
+                    bonus.append(e)
+                elif combinado and e["pos"] > max_local:
+                    bonus.append(e)
+                else:
+                    core.append(e)
+            faltan = core
+        else:
+            faltan, sobrantes, versiones, multi = [], [], [], False
+            bonus = []
+        motivo = ""
+        if mb:
+            if mb.get("sim_artista", 1) < 0.5:
+                motivo = "artista"
+            elif mb.get("sim_album", 1) < 0.6:
+                motivo = "album"
+            elif len(tracks) <= 2 and len(mb["media"]) >= 4:
+                motivo = "suelto"
+            elif (len(tracks) < len(mb["media"]) / 2
+                  and re.search(r"\blive\b", mb.get("titulo") or "",
+                                re.IGNORECASE)
+                  and (" & " in (mb.get("titulo") or "")
+                       or " / " in (mb.get("titulo") or ""))):
+                motivo = "combinado"
+        dudoso = bool(motivo)
+        resultados.append({
+            "art": art, "alb": alb, "mb": mb, "tracks": tracks,
+            "faltan": faltan, "bonus": bonus, "sobrantes": sobrantes,
+            "versiones": versiones, "multi": multi, "dudoso": dudoso,
+            "motivo": motivo,
+        })
+        etiqueta = f"{art} / {alb}"
+        fuente_txt = ("MB" if (mb or {}).get("fuente") == "musicbrainz"
+                      else (mb or {}).get("fuente", "?").capitalize())
+        if not mb:
+            print(f"  {c(YELLOW, '?')} {etiqueta}  "
+                  f"{c(DIM, 'sin coincidencia en MB/Deezer')}")
+        elif dudoso:
+            if motivo == "suelto":
+                pista = (f'grupo de {len(tracks)} pista(s): parece '
+                         f'single/outtake; no se audita contra '
+                         f'«{mb["titulo"]}» ({len(mb["media"])} pistas)')
+            elif motivo == "combinado":
+                pista = (f'edición combinada con directo: solo {len(tracks)} '
+                         f'de {len(mb["media"])} pistas; revisa si es un '
+                         'duplicado parcial')
+            elif motivo == "artista":
+                pista = (f'posible álbum de «{mb["artista"]}»: '
+                         f'{mb["titulo"]} ({mb["fecha"]}) — revisa el artista')
+            else:
+                pista = (f'posible edición: {mb["titulo"]} '
+                         f'({mb["fecha"]}) — revisa el álbum')
+            print(f"  {c(YELLOW, '?')} {etiqueta}  {c(DIM, pista)}")
+        elif faltan:
+            det = ", ".join(f"{_pos_etiqueta(e, multi)} «{e['title']}»"
+                            for e in faltan[:6])
+            extra = f" (+{len(faltan) - 6})" if len(faltan) > 6 else ""
+            print(f"  {c(YELLOW, '✗')} {etiqueta}  "
+                  f"{c(YELLOW, f'faltan {len(faltan)}')}: {det}{extra}"
+                  f"  {c(DIM, f'[{fuente_txt}]')}")
+        else:
+            detalle = f"completa ({len(mb['media'])} pistas · {fuente_txt})"
+            if bonus:
+                detalle = (f"completa ({len(mb['media'])} pistas · {fuente_txt}"
+                           f" · {len(bonus)} extras de edición)")
+            print(f"  {c(GREEN, '✔')} {etiqueta}  {c(DIM, detalle)}")
+        if versiones:
+            print(c(DIM, f"      · {len(versiones)} versiones extra de pistas "
+                         "del álbum (audio distinto, no duplicados)"))
+        if bonus:
+            print(c(DIM, f"      · {len(bonus)} pistas de edición expandida/"
+                         "demos (no cuentan como hueco)"))
+        if sobrantes:
+            nombres = ", ".join(t["title"] for t in sobrantes[:4])
+            print(c(DIM, f"      · {len(sobrantes)} pistas fuera de la edición "
+                         f"de referencia: {nombres}"))
+        if i % 10 == 0:
+            _write_json(AUDIT_FILE, cache)
+            print(c(DIM, f"  … {i}/{len(claves)} álbumes (caché guardada)"))
+    _write_json(AUDIT_FILE, cache)
+
+    # ficheros fuera de álbum / sin artista + carátulas ausentes
+    sueltos = []
+    sin_carat = 0
+    for f in fichs:
+        tags = _load_tags(f)
+        art = _textframe(tags, "TPE1")
+        alb = _textframe(tags, "TALB")
+        if not alb or art in ("", "Artista desconocido"):
+            sueltos.append((f, art or "(sin artista)", alb or "(sin álbum)"))
+        if not (tags and tags.getall("APIC")):
+            sin_carat += 1
+
+    validos = [r for r in resultados if r["mb"] and not r["dudoso"]]
+    dudosos = [r for r in resultados if r["mb"] and r["dudoso"]]
+    incompletos = [r for r in validos if r["faltan"]]
+    sin_mb = [r for r in resultados if not r["mb"]]
+    total_faltan = sum(len(r["faltan"]) for r in incompletos)
+    total_bonus = sum(len(r.get("bonus", [])) for r in validos)
+    total_vers = sum(len(r["versiones"]) for r in validos)
+    total_sobra = sum(len(r["sobrantes"]) for r in validos)
+    print("\n" + "─" * 78)
+    print(f"  Álbumes auditados: {len(resultados)}  ·  "
+          f"{c(GREEN, f'completos: {len(validos) - len(incompletos)}')}  ·  "
+          f"{c(YELLOW, f'incompletos: {len(incompletos)}')}  ·  "
+          f"{c(YELLOW, f'dudosos: {len(dudosos)}')}  ·  "
+          f"{c(YELLOW, f'sin match: {len(sin_mb)}')}")
+    print(f"  Pistas faltantes: {c(YELLOW, str(total_faltan))}  ·  "
+          f"extras de edición: {total_bonus}  ·  "
+          f"versiones extra: {total_vers}  ·  "
+          f"pistas fuera de edición: {total_sobra}")
+    if sueltos:
+        print(f"  Ficheros sueltos/sin identificar: {len(sueltos)}  "
+              f"{c(DIM, '(ytd edit · ytd fix)')}")
+    if sin_carat:
+        print(f"  Carátulas ausentes: {sin_carat}")
+    if incompletos:
+        print(f"  Detalle:  ytd audit --encolar [--si]  ·  "
+              f"informe:  ytd audit --informe auditoria.txt")
+
+    if informe:
+        p = Path(informe).expanduser()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        lineas = ["AUDITORÍA DE LA BIBLIOTECA", f"Carpeta: {root}",
+                  f"Álbumes: {len(resultados)} · completos: "
+                  f"{len(validos) - len(incompletos)} · incompletos: "
+                  f"{len(incompletos)} · dudosos: {len(dudosos)} · "
+                  f"sin match: {len(sin_mb)}", ""]
+        for r in resultados:
+            mb = r["mb"]
+            cab = f'{r["art"]} / {r["alb"]}'
+            if not mb:
+                lineas.append(f"[?] {cab} — sin coincidencia en MB/Deezer")
+                continue
+            fuente_txt = ("MusicBrainz" if mb.get("fuente") == "musicbrainz"
+                          else mb.get("fuente", "?").capitalize())
+            if r["dudoso"]:
+                if r.get("motivo") == "suelto":
+                    lineas.append(
+                        f"[?] {cab} — grupo de {len(r['tracks'])} pista(s): "
+                        f"parece single/outtake; no se audita contra "
+                        f"«{mb['titulo']}» ({len(mb['media'])} pistas)")
+                elif r.get("motivo") == "combinado":
+                    lineas.append(
+                        f"[?] {cab} — edición combinada con directo: solo "
+                        f"{len(r['tracks'])} de {len(mb['media'])} pistas; "
+                        "revisa si es un duplicado parcial")
+                else:
+                    lineas.append(
+                        f"[?] {cab} — match dudoso: {fuente_txt} sugiere "
+                        f"«{mb['artista']}» / «{mb['titulo']}» ({mb['fecha']}); "
+                        "revisa las etiquetas")
+                continue
+            conf = mb.get("confianza", 0)
+            ed = (f'{fuente_txt}: {mb["titulo"]} ({mb["fecha"]}) · '
+                  f'{len(mb["media"])} pistas · confianza {conf:.0%}')
+            if r["faltan"]:
+                lineas.append(f"[✗] {cab} — faltan {len(r['faltan'])}")
+                for e in r["faltan"]:
+                    lineas.append(
+                        f'      falta: {_pos_etiqueta(e, r["multi"])} '
+                        f'«{e["title"]}»')
+            else:
+                lineas.append(f"[✔] {cab} — completa")
+            lineas.append(f"      {ed}")
+            for exp, t in r["versiones"]:
+                lineas.append(
+                    f'      versión extra de {_pos_etiqueta(exp, r["multi"])} '
+                    f'«{exp["title"]}»: {t["path"].name} '
+                    f'({int(t["dur"]) // 60}:{int(t["dur"]) % 60:02d})')
+            for e in r.get("bonus", []):
+                lineas.append(
+                    f'      extra de edición: {_pos_etiqueta(e, r["multi"])} '
+                    f'«{e["title"]}»')
+            for t in r["sobrantes"]:
+                lineas.append(f'      fuera de edición: {t["path"].name}')
+        if sueltos:
+            lineas += ["", f"FICHEROS SUELTOS / SIN IDENTIFICAR ({len(sueltos)}):"]
+            for f, art, alb in sueltos:
+                lineas.append(f"  {f.relative_to(root)} — {art} / {alb}")
+        if sin_carat:
+            lineas += ["", f"CARÁTULAS AUSENTES: {sin_carat} de {len(fichs)}"]
+        p.write_text("\n".join(lineas) + "\n", encoding="utf-8")
+        ok(f"Informe escrito en {p}")
+
+    if encolar:
+        _encolar_faltantes(cfg, resultados, si)
+
+
 def cmd_stats(cfg: Config) -> None:
     """Salud de la biblioteca de un vistazo (rápido, sin red)."""
     BAR = "═" * 78
@@ -1855,7 +2574,8 @@ def cmd_stats(cfg: Config) -> None:
     if not fichs and not items:
         info("Añade música:  ytd <URL>  ·  ytd search \"artista - tema\"")
     elif sin_carat or sin_album or desconocido or dup_disco or huecos:
-        info("Detalle completo:  ytd verify   ·   corregir a mano:  ytd edit archivo.mp3")
+        info("Faltantes reales:  ytd audit   ·   detalle:  ytd verify   ·   "
+             "a mano:  ytd edit archivo.mp3")
 
 
 def cmd_urls(cfg: Config, urls: list[str], yes: bool = False) -> None:
@@ -2473,7 +3193,7 @@ def cmd_dedupe(cfg: Config, carpeta: str | None, borrar: bool = False,
 
 
 # -------------------------------------------------------------------- CLI --
-_SUBS = {"add", "dl", "queue", "retry", "search", "fix", "stats", "edit", "verify", "clean", "revision", "normalizar", "dedupe", "config", "doctor", "help"}
+_SUBS = {"add", "dl", "queue", "retry", "search", "fix", "stats", "audit", "edit", "verify", "clean", "revision", "normalizar", "dedupe", "config", "doctor", "help"}
 
 
 def main() -> None:
@@ -2491,6 +3211,8 @@ def main() -> None:
             "  ytd fix file.mp3 --album 'Álbum' --pista 3 --artista 'Grupo'  # a mano\n"
             "  ytd verify --red              # audita la biblioteca contra MusicBrainz\n"
             "  ytd stats                     # salud de la biblioteca de un vistazo\n"
+            "  ytd audit                     # pistas faltantes por álbum (MusicBrainz)\n"
+            "  ytd audit --encolar --si      # encola las que falten y las busca\n"
             "  ytd edit archivo.mp3          # editor interactivo con sugerencias\n"
             "  ytd dl --desatendido          # sin preguntas: elige lo más probable\n"
             "  ytd revision                  # repasa lo resuelto en desatendido\n"
@@ -2572,6 +3294,31 @@ def main() -> None:
             cmd_urls(cfg, rest)
         elif sub == "stats":
             cmd_stats(cfg)
+        elif sub == "audit":
+            aap = argparse.ArgumentParser(prog="ytd audit")
+            aap.add_argument("patron", nargs="?", default=None,
+                             help="limita a álbumes cuyo «Artista / Álbum» "
+                                  "contenga este texto")
+            aap.add_argument("--encolar", action="store_true",
+                             help="busca y encola las pistas que falten")
+            aap.add_argument("--si", "-y", action="store_true",
+                             help="al encolar, elige el mejor resultado "
+                                  "(≥50%%) sin preguntar")
+            aap.add_argument("--informe", default=None,
+                             help="escribe el informe completo en un fichero")
+            aap.add_argument("--refrescar", action="store_true",
+                             help="ignora la caché de MusicBrainz (audit.json)")
+            aap.add_argument("--limite", type=int, default=None,
+                             help="audita solo los N primeros álbumes (pruebas)")
+            aap.add_argument("--fuente", choices=["auto", "mb", "deezer"],
+                             default="auto",
+                             help="tracklist: auto (MB y, si falla, Deezer), "
+                                  "mb o deezer")
+            a = aap.parse_args(rest)
+            cmd_audit(cfg, a.patron, encolar=a.encolar,
+                      si=bool(a.si or ns.yes), informe=a.informe,
+                      refrescar=a.refrescar, limite=a.limite,
+                      fuente=a.fuente)
         elif sub == "edit":
             eap = argparse.ArgumentParser(prog="ytd edit")
             eap.add_argument("archivo", help="MP3 a editar")
