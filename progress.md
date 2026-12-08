@@ -551,7 +551,7 @@ bajando, y al final pase fix con atención humana».
   solo pierde `I. Overture`.
 - Cola preparada con 26 pistas reales (`queue.json`, `origen: auditoria`):
   Tool/*Ænima* (5), Sepultura/*Against* (4), Sepultura/*Sepulquarta* (2),
-  Meshuggah (5), Kamelot (3), Deicide (2), Dream Theater/*Octavarium*,
+  Meshuggah (4), Kamelot (3), Deicide (2), Dream Theater/*Octavarium*,
   Decapitated/*Blood Mantra*, Opeth/*Heritage* y Sepultura/*Chaos A.D.*
   (`Chaos B.C.`). Se excluyeron los artefactos de edición (*The Roots of
   Sepultura*, *Live Scenes From New York*, *Chaosphere Reloaded*,
