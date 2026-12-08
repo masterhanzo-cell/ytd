@@ -475,13 +475,13 @@ bajando, y al final pase fix con atención humana».
   bonus (TesseracT *One (instrumental)*).
 
 ### Auditoría real (Deezer, 233 álbumes)
-- **131 completos · 42 incompletos · 42 dudosos · 18 sin match**.
-- **99 faltantes reales · 108 extras de edición · 285 versiones extra ·
-  46 fuera de edición · 9 sueltos/sin identificar · 288 carátulas ausentes**.
+- **134 completos · 39 incompletos · 42 dudosos · 18 sin match**.
+- **94 faltantes reales · 108 extras de edición · 285 versiones extra ·
+  45 fuera de edición · 5 sueltos/sin identificar · 288 carátulas ausentes**.
   (Evolución: 120/53/128 antes de *Weightless*; 121/52/119 tras descargar
   sus 9 pistas; 124/49/111 tras corregir el cruce; 128/45/104 tras
   reetiquetar 7 ficheros; 131/42/99 tras las correcciones adicionales de
-  dudosos.)
+  dudosos; 134/39/94 tras mover 4 sueltos y retag 2 pistas.)
 - Casos grandes: Sepultura/*The Roots of Sepultura* 15 (las pistas están en
   *Roots*), Dream Theater/*Live Scenes From New York* 13 (directo; hay un
   duplicado parcial en *Metropolis 2000*), Meshuggah/*Chaosphere Reloaded*
@@ -530,7 +530,7 @@ bajando, y al final pase fix con atención humana».
   Deezer son falsos positivos por títulos genéricos.
 - 80 de los 104 faltantes originales tenían un posible fichero local en
   otro álbum (etiqueta/folder equivocado) y 25 ya estaban en la cola (todas
-  hechas, bajo otro álbum/versión). Tras las correcciones quedan 99
+  hechas, bajo otro álbum/versión). Tras las correcciones quedan 94
   faltantes; antes de descargar, revisar el contexto: muchos se arreglan
   moviendo/reetiquetando.
 - TSV regenerados en `~/Música` (`auditoria_faltantes.tsv`,
@@ -539,6 +539,28 @@ bajando, y al final pase fix con atención humana».
   `auditoria_sobrantes.tsv`, `auditoria_sin_match.tsv`) e informe
   `auditoria.txt`. `library.json` limpio: 10 entradas obsoletas eliminadas
   (2232 vídeos).
+- Sueltos rescatados (4): `Artista desconocido/Invincible.mp3` → Tool/
+  *Fear Inoculum* (04), `Eunoe (Intro) (2021 Remaster).mp3` → Sepultura/
+  *Dante XXI* (12), `Territory (Live) (2022 Remaster).mp3` → Sepultura/
+  *Live in São Paulo* (14), `About to Crash.mp3` → Dream Theater/*Six
+  Degrees of Inner Turbulence* (07). Retags: `About to Crash (reprise)`
+  → pista 12 `About to Crash (Reprise)`; Kamelot/*One Cold Winter’s Night*
+  `Elizabeth, Parts I–III` → pista 13 `Elizabeth (Part I, II & III)`.
+  Resultado: *Fear Inoculum* solo pierde `Culling Voices`; *Dante XXI*,
+  *Live in São Paulo* y *One Cold Winter’s Night* completos; *Six Degrees*
+  solo pierde `I. Overture`.
+- Cola preparada con 26 pistas reales (`queue.json`, `origen: auditoria`):
+  Tool/*Ænima* (5), Sepultura/*Against* (4), Sepultura/*Sepulquarta* (2),
+  Meshuggah (5), Kamelot (3), Deicide (2), Dream Theater/*Octavarium*,
+  Decapitated/*Blood Mantra*, Opeth/*Heritage* y Sepultura/*Chaos A.D.*
+  (`Chaos B.C.`). Se excluyeron los artefactos de edición (*The Roots of
+  Sepultura*, *Live Scenes From New York*, *Chaosphere Reloaded*,
+  instrumentales de TesseracT), los duplicados que ya están en otro álbum
+  (p. ej. `Spheres of Madness`, `Blessed`, `Wither`, `Ritual`, `The Curse`,
+  `Dead Embryonic Cells`, `A Hora…`, covers de Opeth) y los que no tienen
+  fuente individual fiable (`I. Overture`, `Kill the Christian(s)` en
+  directo, `One Day` / `We Are Not Separate` en directo). Copia de
+  `queue.json` en `/tmp/opencode/queue_backup_*.json`.
 - `dedupe` real: 0 duplicados acústicos; las «versiones extra» son audio
   distinto (directos, remixes, demos), no copias exactas.
 
