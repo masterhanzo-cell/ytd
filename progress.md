@@ -474,17 +474,18 @@ bajando, y al final pase fix con atención humana».
 - Álbum instrumental: «Instrumental» en el título no convierte sus pistas en
   bonus (TesseracT *One (instrumental)*).
 
-### Auditoría real (Deezer, 238 álbumes)
-- **128 completos · 45 incompletos · 47 dudosos · 18 sin match**.
-- **104 faltantes reales · 108 extras de edición · 282 versiones extra ·
+### Auditoría real (Deezer, 233 álbumes)
+- **131 completos · 42 incompletos · 42 dudosos · 18 sin match**.
+- **99 faltantes reales · 108 extras de edición · 285 versiones extra ·
   46 fuera de edición · 9 sueltos/sin identificar · 288 carátulas ausentes**.
   (Evolución: 120/53/128 antes de *Weightless*; 121/52/119 tras descargar
   sus 9 pistas; 124/49/111 tras corregir el cruce; 128/45/104 tras
-  reetiquetar 7 ficheros mal etiquetados.)
+  reetiquetar 7 ficheros; 131/42/99 tras las correcciones adicionales de
+  dudosos.)
 - Casos grandes: Sepultura/*The Roots of Sepultura* 15 (las pistas están en
   *Roots*), Dream Theater/*Live Scenes From New York* 13 (directo; hay un
   duplicado parcial en *Metropolis 2000*), Meshuggah/*Chaosphere Reloaded*
-  8 (las pistas base están en *Chaosphere*), Tool/*Ænima* 6, TesseracT/
+  8 (las pistas base están en *Chaosphere*), Tool/*Ænima* 5, TesseracT/
   *War of Being (instrumentals)* 5. Animals as Leaders/*Weightless* ya está
   completa (12/12).
 - Falsos positivos corregidos: *Leprosy* deluxe, *Six Degrees*, *The Last
@@ -501,16 +502,43 @@ bajando, y al final pase fix con atención humana».
   Decapitated/*The Negation* completos; Tool/*Ænima* baja de 8 a 6.
   Movimientos hechos con `ytd fix --artista/--album/--pista`; copia de
   seguridad en `/tmp/opencode/fix_tags_backup.tgz`.
-- Pendientes de revisar (no movidos): `Amon/Sacrificial` y `Amon/Feasting
-  the Beast` (posible Deicide, pero son demos), `R.A.V.A.G.E./Piece of
-  Time` → Atheist, Dream Theater/*Metropolis 2000* ↔ *Live Scenes* (mismo
-  concierto), Sepultura/*The Roots of Sepultura* ↔ *Roots*, Meshuggah/
-  *Chaosphere Reloaded* ↔ *Chaosphere*, TesseracT instrumentales (solo hay
-  versiones vocales).
-- 80 de los 104 faltantes tienen un posible fichero local en otro álbum
-  (etiqueta/folder equivocado) y 25 ya están en la cola (todas hechas, bajo
-  otro álbum/versión). Antes de descargar, revisar el contexto: muchos se
-  arreglan moviendo/reetiquetando.
+- Correcciones adicionales tras revisar los dudosos con AcoustID (8 grupos):
+  - `Deicide/Türkisch` → Deicide/*Insineratehymn* (`Bible Basher`, 2 copias;
+    AcoustID; el título «Türkisch» era un señuelo).
+  - `Deicide/Vol 4` → Deicide/*Legion* (`Dead but Dreaming`, 2 copias;
+    AcoustID; no era Black Sabbath/*Vol. 4*).
+  - `Deicide/Chop Your Own Head Off` → Deicide/*The Stench of Redemption*
+    (`Homage for Satan` + `Homage for Satan (666 mix)`; la compilación
+    Various Artists se vacía).
+  - `Tool/Soulville` → Tool/*Ænima* (`Eulogy`; AcoustID; no era Ben Webster).
+  - `Parallel or 90 Degrees/A Change of Seasons` → Parallel or 90 Degrees/
+    *The Corner of My Room* (`The Media Pirates`; no era Dream Theater).
+  - `Holy Dragons/Karma` → Holy Dragons/*Judgement Day* (`Kamelot`; no era
+    Kamelot/*Karma*).
+  - `Tool/Undertow Outtakes` → Tool/*Undertow* (`4°`).
+  - `TesseracT/The Art of Sysyphus, Vol. 72`: título `Off Matter-Resist`
+    → `Of Matter – Resist`.
+  Resultado: Deicide/*Insineratehymn*, *Legion* y *The Stench of Redemption*
+  completos; Tool/*Ænima* pasa de 6 a 5 faltantes y *Undertow* de 2 a 1;
+  Tool/*Undertow* solo pierde `Intolerance`. Copia de seguridad en
+  `/tmp/opencode/fix_tags_backup2/`.
+- Dudosos que **no** se tocaron porque AcoustID confirma que son correctos:
+  `Amon/Sacrificial` y `Amon/Feasting the Beast` (demos históricos de Amon,
+  no la compilación Deicide), `R.A.V.A.G.E./Piece of Time` (demo de
+  R.A.V.A.G.E., no el álbum de Atheist), `Caroline Hall/Ivory Tower`,
+  `Decapitated/The Eye of Horus`, los tributos de Opeth, etc. Los avisos de
+  Deezer son falsos positivos por títulos genéricos.
+- 80 de los 104 faltantes originales tenían un posible fichero local en
+  otro álbum (etiqueta/folder equivocado) y 25 ya estaban en la cola (todas
+  hechas, bajo otro álbum/versión). Tras las correcciones quedan 99
+  faltantes; antes de descargar, revisar el contexto: muchos se arreglan
+  moviendo/reetiquetando.
+- TSV regenerados en `~/Música` (`auditoria_faltantes.tsv`,
+  `auditoria_faltantes_contexto.tsv`, `auditoria_dudosos.tsv`,
+  `auditoria_bonus.tsv`, `auditoria_versiones.tsv`,
+  `auditoria_sobrantes.tsv`, `auditoria_sin_match.tsv`) e informe
+  `auditoria.txt`. `library.json` limpio: 10 entradas obsoletas eliminadas
+  (2232 vídeos).
 - `dedupe` real: 0 duplicados acústicos; las «versiones extra» son audio
   distinto (directos, remixes, demos), no copias exactas.
 
