@@ -588,3 +588,56 @@ bajando, y al final pase fix con atención humana».
   104 faltantes, 47 dudosos).
 - MusicBrainz siguió devolviendo 503 intermitentes; Deezer fue la fuente
   estable. Reauditar con `--fuente mb` cuando vuelva el servicio.
+
+### Cierre de la biblioteca (2026-12-09)
+- Auditoría final con Deezer: **231 álbumes · 173 completos · 0 incompletos ·
+  42 dudosos · 16 sin match · 0 pistas faltantes**. Extras: 104 de edición,
+  287 versiones extra y 42 fuera de edición; carátulas ausentes: 46.
+- Los 68 faltantes iniciales se resolvieron con copias/relabel de duplicados
+  exactos (49 pistas), extracción de directos sin pista individual y
+  descargas puntuales:
+  - *Live Scenes From New York*: 11 pistas copiadas de *Metropolis 2000* y
+    `Regression`/`Erotomania` reetiquetadas a 1-01 y 3-01.
+  - *The Roots of Sepultura* (15), *Chaosphere Reloaded* (8), *Rare Trax*
+    (2), *The True Human Design*, *Contradictions Collapse*, *Nihility*,
+    *Winds of Creation*, *Black Clouds*, *Arise*, *Beneath the Remains*,
+    *Morbid Visions*, *My Arms*, *One (instrumental)* Nascent/Acceptance y
+    *Live Scenes* completados con copias.
+  - *The Expedition*: `Expedition`, `One Day` y `We Are Not Separate`
+    copiados de *Siége Perilous*/*Dominion* (los dos últimos son estudio en
+    esa edición; el grupo local ya usaba duraciones de estudio).
+  - *Opeth/In Cauda Venenum*: descargadas las tres versiones inglesas
+    (`Garden of Earthly Delights`, `Dignity`, `Next of Kin`).
+  - *TesseracT/War of Being (instrumentals)*: descargados los 5 temas que
+    faltaban del canal oficial; *One (instrumental)*: `Epiphany` extraído
+    del vinilo instrumental (versión de 89 s, no la de 107 s del álbum de
+    2011) y `Nascent` vocal copiado del álbum *One* para el single.
+  - *Meshuggah/Rare Trax*: `Cadaverous Mastication (2001)` descargado del
+    canal oficial.
+  - *Deicide/Once Upon the Cross*: `Kill the Christian` extraído del
+    capítulo 620–797 s del álbum completo. Para *Doomsday L.A.* y *When
+    London Burns* se usó una versión en directo de `Kill the Christians`
+    (Vosselaar), no la toma exacta de cada DVD.
+  - *Dream Theater/Six Degrees*: `I. Overture` extraído del vídeo conjunto
+    (0–410 s). *Kairos*: el tema 15 se reetiquetó como `4648` (Deezer
+    publica ahí el medley de 502 s). *Lamentations*: `Ending Credits`
+    movido a la pista 8; *Donington '96* unificado con el grupo del
+    apóstrofo tipográfico.
+- `_cruza_album` pasó de recorrer los temas esperados en orden a una
+  asignación global por puntuación. Así una versión parecida ya no consume
+  la pista exacta de otro tema; se corrigió el falso positivo de
+  *The True Human Design*.
+- `library.json`: 28 entradas obsoletas eliminadas y 113 ficheros locales
+  registrados; queda con 2415 entradas para 2415 MP3.
+- Carátulas: 261 ficheros de 34 álbumes con match Deezer fiable recibieron
+  portada (de 307 a 46 ausentes). No se tocaron los grupos sin match fiable.
+- Pendiente/esperado: los 42 dudosos y 16 sin match son en su mayoría
+  compilaciones, singles, bootlegs o ediciones con títulos genéricos; los
+  avisos de Deezer son falsos positivos. Quedan 46 carátulas, sobre todo
+  *The Roots of Sepultura* (Deezer la confunde con *Roots*), *Dead
+  Embryonic Cells / Get In Line*, *Ten Years After/Essential* y bootlegs.
+- No se borraron los duplicados acústicos intencionados de las ediciones
+  (*Roots*/*The Roots of Sepultura*, *Chaosphere*/*Chaosphere Reloaded*,
+  *Live Scenes*/*Metropolis 2000*, etc.): `verify` los marca como «posible
+  duplicado», pero son necesarios para que cada edición esté completa. No
+  ejecutar `verify --fix` ni `dedupe --borrar` sin revisar antes.

@@ -2073,25 +2073,27 @@ def _cruza_album(tracks: list[dict], mb: dict) -> tuple[list, list, list, bool]:
     esperados = mb["media"]
     multi = len({m["disc"] for m in esperados}) > 1
     usados: set[int] = set()
-    faltan = []
-    for exp in esperados:
-        cands = []
+    usados_exp: set[int] = set()
+    pares: list[tuple[float, int, int]] = []
+    for ei, exp in enumerate(esperados):
         for i, t in enumerate(tracks):
-            if i in usados:
-                continue
             sim = _sim_track(t["title"], exp["title"])
             mismo_num = t["track"] == exp["pos"]
             mismo_disc = (not multi) or (t["disc"] is not None
                                         and t["disc"] == exp["disc"])
             if mismo_num and mismo_disc and sim >= 0.35:
-                cands.append((2.0 + sim, i))
+                pares.append((2.0 + sim, ei, i))
             elif sim >= 0.75:
-                cands.append((1.0 + sim, i))
-        cands.sort(reverse=True)
-        if not cands:
-            faltan.append(exp)
-        else:
-            usados.add(cands[0][1])
+                pares.append((1.0 + sim, ei, i))
+    # Asignación global: primero los mejores pares, para que una pista
+    # con título exacto no sea consumida por otra versión parecida.
+    pares.sort(key=lambda x: (-x[0], x[1], x[2]))
+    for _, ei, i in pares:
+        if ei in usados_exp or i in usados:
+            continue
+        usados_exp.add(ei)
+        usados.add(i)
+    faltan = [exp for ei, exp in enumerate(esperados) if ei not in usados_exp]
     # Las pistas locales que sobran se asocian a la pista esperada más
     # parecida (versión extra) o quedan como fuera de la edición. No se
     # consumen antes de tiempo: «Parabol» no debe gastar «Parabola».
