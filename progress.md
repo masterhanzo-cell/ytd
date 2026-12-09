@@ -628,9 +628,14 @@ bajando, y al final pase fix con atención humana».
   la pista exacta de otro tema; se corrigió el falso positivo de
   *The True Human Design*.
 - `library.json`: 28 entradas obsoletas eliminadas y 113 ficheros locales
-  registrados; queda con 2415 entradas para 2415 MP3.
+  registrados; queda con 2414 entradas para 2414 MP3. Se movió a
+  `~/Música/_duplicados_fuera/` una copia instrumental de `War of Being
+  (2)` que estaba dentro del álbum vocal.
 - Carátulas: 261 ficheros de 34 álbumes con match Deezer fiable recibieron
   portada (de 307 a 46 ausentes). No se tocaron los grupos sin match fiable.
+- `ytd dedupe` (sin `--borrar`) detectó 62 grupos de copias acústicas, casi
+  todos duplicados de edición intencionados; el informe quedó en
+  `~/Música/duplicados_acusticos.txt`. No se borró ningún fichero.
 - Pendiente/esperado: los 42 dudosos y 16 sin match son en su mayoría
   compilaciones, singles, bootlegs o ediciones con títulos genéricos; los
   avisos de Deezer son falsos positivos. Quedan 46 carátulas, sobre todo
