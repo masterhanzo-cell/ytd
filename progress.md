@@ -646,3 +646,40 @@ bajando, y al final pase fix con atención humana».
   *Live Scenes*/*Metropolis 2000*, etc.): `verify` los marca como «posible
   duplicado», pero son necesarios para que cada edición esté completa. No
   ejecutar `verify --fix` ni `dedupe --borrar` sin revisar antes.
+
+### Limpieza de pistas repetidas (2026-12-11)
+- Ejecutado el plan dry-run de 79 álbumes con acciones sobre ficheros reales:
+  **281 movimientos** a `~/Música/_duplicados_fuera/` y reetiquetado/
+  renumeración de las pistas conservadas. No se borró ningún fichero.
+- Tras el primer pase se detectaron y corrigieron 6 copias exactas más
+  (Meshuggah *Destroy Erase Improve* y *Chaosphere Reloaded*, Opeth
+  *In Cauda Venenum*). Total movido en esta limpieza: **287 ficheros**
+  (3,3 GiB; 288 contando el traslado previo de *War of Being (2)*).
+- Se normalizaron `TIT2`, `TRCK`, `TPOS`, `TALB`, `TPE1` y `TPE2`, y se
+  renombraron los ficheros para que el nombre coincida con las etiquetas
+  (discos múltiples con prefijo `1-01`, `2-01`). `library.json` quedó con
+  2127 entradas, 0 obsoletas y títulos sincronizados con el ID3.
+- Casos destacados: *Arise* (13 pistas, `Intro (Arise Sessions)` y
+  `Desperate Cry (Scott Burns Mix)`), *Roots* (bonus `Mine`, `War`,
+  `Kaiowas (live)`), *Breaking the Fourth Wall* (2 CD con `TPOS` 1/2),
+  *Under a Pale Grey Sky* (28 pistas), *TesseracT/One* (11 pistas + 4
+  versiones alternativas), *Destroy Erase Improve* (12 pistas).
+- Comprobación propia: **0 posiciones repetidas** y **0 copias exactas**
+  (título completo + duración ±2,5 s) en toda la biblioteca.
+- Auditoría posterior con Deezer: **231 álbumes · 173 completos · 0
+  incompletos · 43 dudosos · 15 sin match · 0 pistas faltantes**;
+  102 extras de edición, 1 versión extra, 42 fuera de edición y 5 carátulas
+  ausentes. Biblioteca: **2127 MP3 · 25,5 GiB · 190 h 57 min · 25 artistas**.
+- Carátulas: 40 añadidas tras la limpieza (Dream Theater, Devil Doll,
+  *The Roots of Sepultura*, Opeth, *Dead Embryonic Cells / Get In Line*).
+  Quedan 5 sin fuente fiable: *Sacrilegium* (hidden track), *Attitude*,
+  *Ten Years After/Essential*, el directo de Tool de 1993 y *Ænima (Demo)*.
+- Informe de movimientos para revisión: `~/Música/duplicados_movidos.tsv`
+  (287 filas). Rollbacks completos en
+  `/tmp/opencode/ytd_cleanup/rollback-*.json`. De los 287 movimientos, 213
+  eran copias con diferencia ≤2 s; 34 con diferencia >5 s son versiones
+  alternativas/remaster conservadas en el respaldo, no restauradas
+  automáticamente.
+- `ytd stats` sigue avisando de 21 temas con el mismo título pero duración
+  distinta (versiones alternativas legítimas) y de 58 álbumes con huecos de
+  numeración; la auditoría no cuenta faltantes reales.
